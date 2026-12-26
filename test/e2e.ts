@@ -1,0 +1,280 @@
+/**
+ * Runs the built page in Chrome, does what a customer would do, and compares
+ * the picture that comes out with the known truth of a synthetic room.
+ * Usage: npm run e2e
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { chromium, type Page } from 'playwright-core';
+import { dist, mid, quadHeight, quadWidth, type Pt, type Quad } from '../src/geometry.ts';
+import { DOOR, encodePng, renderRoom, SHEET, truePosition, trueQuad, trueWall, type Camera, type Rect } from '../scripts/room.ts';
+import { serve } from '../scripts/serve.ts';
+
+const PORT = 4801, OTHER = 4802, HOME = `http://127.0.0.1:${PORT}/`;
+mkdirSync('test-output', { recursive: true });
+const solid = (w: number, h: number, c: number[]) => {
+  const data = new Uint8Array(w * h * 4).map((_, i) => c[i % 4]);
+  return encodePng({ width: w, height: h, data });
+};
+const MAGENTA = solid(240, 360, [255, 0, 255, 255]);
+const site = await serve(PORT);
+const other = createServer((_, res) => { res.writeHead(200, { 'content-type': 'image/png' }).end(MAGENTA); }); // sends no CORS header
+await new Promise<void>((ok) => { other.listen(OTHER, '127.0.0.1', () => ok()); });
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+
+const problems: string[] = [], requests = new Set<string>();
+function watch(page: Page, allow = /a^/) {
+  page.on('console', (m) => { if (m.type() === 'error' && !allow.test(m.text())) problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push(String(e)));
+  page.on('request', (r) => { if (/^https?:/.test(r.url())) requests.add(new URL(r.url()).host); });
+}
+const state = (page: Page) => page.evaluate(() => (window as any).wallfit.getState());
+
+/**
+ * Corners of one flat patch in a single colour channel, found from the pixels.
+ * Edges are placed to a fraction of a pixel by how much of the pixel is covered,
+ * then straight lines are fitted to them and crossed.
+ */
+function findPatch(v: ArrayLike<number>, w: number, h: number, colour: number, limit: number): Quad {
+  const hit = (x: number, y: number) => v[y * w + x] < limit;
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (hit(x, y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  assert.ok(x1 - x0 > 30 && y1 - y0 > 30, 'patch not found');
+  const cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
+  /** Walk outwards from the middle to the edge; `at` reads the pixel k steps out. */
+  const reach = (at: (k: number) => number) => {
+    let k = 0; while (at(k) < limit) k++;
+    const outside = at(k + 4), part = (n: number) => Math.min(1, Math.max(0, (outside - at(n)) / (outside - colour)));
+    return k - 2 + part(k - 2) + part(k - 1) + part(k) + part(k + 1);
+  };
+  const fit = (pts: Pt[], swap: boolean) => { // v = m u + k by least squares
+    const u = pts.map((p) => (swap ? p.y : p.x)), t = pts.map((p) => (swap ? p.x : p.y)), n = u.length;
+    const mu = u.reduce((a, b) => a + b) / n, mt = t.reduce((a, b) => a + b) / n;
+    const m = u.reduce((s, a, i) => s + (a - mu) * (t[i] - mt), 0) / u.reduce((s, a) => s + (a - mu) ** 2, 0);
+    return { m, k: mt - m * mu };
+  };
+  const L: Pt[] = [], R: Pt[] = [], T: Pt[] = [], B: Pt[] = [];
+  for (let y = Math.ceil(y0 + (y1 - y0) * 0.15); y < y0 + (y1 - y0) * 0.85; y++) {
+    L.push({ x: cx - reach((k) => v[y * w + cx - 1 - k]), y: y + 0.5 }); R.push({ x: cx + reach((k) => v[y * w + cx + k]), y: y + 0.5 });
+  }
+  for (let x = Math.ceil(x0 + (x1 - x0) * 0.15); x < x0 + (x1 - x0) * 0.85; x++) {
+    T.push({ x: x + 0.5, y: cy - reach((k) => v[(cy - 1 - k) * w + x]) }); B.push({ x: x + 0.5, y: cy + reach((k) => v[(cy + k) * w + x]) });
+  }
+  const [l, r, t, b] = [fit(L, true), fit(R, true), fit(T, false), fit(B, false)];
+  const cross = (s: { m: number; k: number }, f: { m: number; k: number }): Pt => { const y = (f.m * s.k + f.k) / (1 - f.m * s.m); return { x: s.m * y + s.k, y }; };
+  return [cross(l, t), cross(r, t), cross(r, b), cross(l, b)];
+}
+
+/** Screen position of a photo point, and photo pixels per screen pixel. */
+async function toScreen(page: Page, p: Pt) {
+  return page.evaluate((q) => {
+    const c = document.querySelector('#app')!.shadowRoot!.querySelector<HTMLCanvasElement>('canvas.photo')!, r = c.getBoundingClientRect();
+    return { x: r.left + (q.x / c.width) * r.width, y: r.top + (q.y / c.height) * r.height, k: c.width / r.width };
+  }, p);
+}
+async function dragMark(page: Page, i: number, to: Pt) {
+  const now = (await state(page)).marks[i], a = await toScreen(page, now), b = await toScreen(page, to);
+  const h = (await page.locator(`[data-mark="${i}"]`).boundingBox())!, x = Math.round(h.x + 22), y = Math.round(h.y + 22);
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x + 3, y + 3);
+  await page.mouse.move(x + Math.round(b.x - a.x), y + Math.round(b.y - a.y)); // whole screen pixels, like a real mouse
+  await page.mouse.up();
+}
+
+// ---------- 1. accuracy on known rooms ----------
+const POSTER: Rect = { x: 2050, y: 480, width: 24 * 25.4, height: 36 * 25.4 };
+const camera = (yaw: number, pitch: number): Camera => {
+  const r = (yaw * Math.PI) / 180, away = 3700;
+  return { pos: [1250 - away * Math.sin(r), 1250, away * Math.cos(r)], yaw, pitch, focal: 1420, width: 2000, height: 1500 };
+};
+const rows: string[] = [];
+async function accuracy() {
+let worstRoom = 0, worstDoor = 0, worstSheet = 0;
+await Promise.all([[4, 2], [25, 3], [40, 4]].map(async ([yaw, pitch], n) => {
+  const cam = camera(yaw, pitch), check = renderRoom(cam, [{ ...POSTER, colour: [0, 60, 255] }], 4), truth = trueQuad(cam, POSTER);
+  const png = encodePng(renderRoom(cam));
+  if (yaw === 25) writeFileSync('test-output/room.png', png);
+  const painted = findPatch(new Uint8Array(check.width * check.height).map((_, i) => check.data[i * 4]), check.width, check.height, 0, 40);
+  const drawnTruth = Math.max(...painted.map((p, i) => dist(p, truth[i])));
+  worstRoom = Math.max(worstRoom, drawnTruth);
+  assert.ok(drawnTruth < 0.2, `room drawing is ${drawnTruth} px from its own camera`);
+  await Promise.all(([['door', DOOR], ['A4 sheet', SHEET]] as const).map(async ([name, ref], m) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    watch(page); await page.goto(HOME);
+    await page.locator('[data-set=photo]').setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer: png });
+    await page.locator('.panel h2', { hasText: 'Mark something' }).waitFor();
+    if (name === 'door') {
+      await page.locator('[data-set=ref]').selectOption('other');
+      await page.locator('[data-set=refw]').fill(String(ref.width / 10)); await page.locator('[data-set=refh]').fill(String(ref.height / 10));
+    }
+    const marks = trueQuad(cam, ref);
+    for (const i of [0, 1, 2, 3]) await dragMark(page, i, marks[i]);
+    await page.locator('[data-do=zoom-marks]').click();
+    for (const i of [0, 1, 2, 3]) await dragMark(page, i, marks[i]); // once more, zoomed in
+    const placed = (await state(page)).marks as Pt[], slip = Math.max(...placed.map((p, i) => dist(p, marks[i])));
+    await page.locator('.panel [data-go=frames]').click();
+    await page.locator('[data-set=art]').setInputFiles({ name: 'art.png', mimeType: 'image/png', buffer: MAGENTA });
+    await page.waitForTimeout(150);
+    await page.locator('[data-set=style]').selectOption('none');
+    await page.locator('[data-set=fw]').fill('24'); await page.locator('[data-set=fh]').fill('36');
+    await page.locator('[data-set=measures]').uncheck();
+    const f = (await state(page)).frames[0].corners as Quad, wallMid = { x: POSTER.x + POSTER.width / 2, y: POSTER.y + POSTER.height / 2 };
+    // the frame's middle on the wall is where its diagonals cross in the photo
+    const crossing = (q: Quad): Pt => { const [a, b, c, d] = q, den = (a.x - c.x) * (b.y - d.y) - (a.y - c.y) * (b.x - d.x), A = a.x * c.y - a.y * c.x, B = b.x * d.y - b.y * d.x; return { x: (A * (b.x - d.x) - (a.x - c.x) * B) / den, y: (A * (b.y - d.y) - (a.y - c.y) * B) / den }; };
+    const from = await toScreen(page, crossing(f)), to = await toScreen(page, truePosition(cam, wallMid));
+    await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2); await page.mouse.move(to.x, to.y); await page.mouse.up();
+    await page.waitForTimeout(100);
+    const shot = await page.evaluate(() => { // the green channel around the magenta frame
+      const c = (window as any).wallfit.drawExport('preview') as HTMLCanvasElement, H = 1500, d = c.getContext('2d')!.getImageData(0, 0, c.width, H).data;
+      let x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < c.width; x++) { const k = (y * c.width + x) * 4; if (d[k] > 240 && d[k + 1] < 10 && d[k + 2] > 240) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+      x0 -= 12; y0 -= 12; const w = x1 - x0 + 12, h = y1 - y0 + 12, v: number[] = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) v.push(d[((y + y0) * c.width + x + x0) * 4 + 1]);
+      return { x0, y0, w, h, v };
+    });
+    const got = findPatch(shot.v, shot.w, shot.h, 0, 30).map((p) => ({ x: p.x + shot.x0, y: p.y + shot.y0 }));
+    const wall = got.map((p) => trueWall(cam, p)), W = quadWidth(wall), H = quadHeight(wall);
+    const px = Math.max(...got.map((p, i) => dist(p, truth[i])));
+    const away = Math.max(...wall.map((p, i) => dist(p, [{ x: POSTER.x, y: POSTER.y }, { x: POSTER.x + POSTER.width, y: POSTER.y }, { x: POSTER.x + POSTER.width, y: POSTER.y + POSTER.height }, { x: POSTER.x, y: POSTER.y + POSTER.height }][i])));
+    const s = (await state(page)).frames[0], est = s.widthPlusMinusMm;
+    const facts = await page.locator('[data-live=facts]').innerText(), high = +/high on this wall, give or take ([\d.]+)/.exec(facts)![1] * 25.4;
+    const dW = W - POSTER.width, dH = H - POSTER.height;
+    const pc = 100 * Math.max(Math.abs(dW) / POSTER.width, Math.abs(dH) / POSTER.height);
+    if (name === 'door') worstDoor = Math.max(worstDoor, pc); else worstSheet = Math.max(worstSheet, pc);
+    const row = rows[n + 3 * m] = (`| ${name} | ${yaw}° | ${slip.toFixed(2)} px | ${px.toFixed(1)} px | ${(dW / 25.4).toFixed(2)} in (range shown ${(est / 25.4).toFixed(2)}) | ${(dH / 25.4).toFixed(2)} in (range shown ${(high / 25.4).toFixed(2)}) | ${(away / 25.4).toFixed(2)} in |`);
+    assert.ok(Math.abs(dW) <= est + 1 && Math.abs(dH) <= high + 1, `outside the range shown: ${row}`);
+    if (yaw === 25) {
+      await page.locator('[data-set=style]').selectOption('black');
+      writeFileSync(`test-output/${name.replace(' ', '-')}.jpg`, Buffer.from(await page.evaluate(async () => Array.from(new Uint8Array(await (await (window as any).wallfit.exportImage('preview')).arrayBuffer())))));
+    }
+    await page.close();
+  }));
+}));
+console.log(`Synthetic room agrees with its own camera to ${worstRoom.toFixed(2)} px.`);
+console.log('A 24 × 36 in frame, placed by mouse, compared with its true place:\n');
+console.log(['| Marked | Camera turned | Worst corner mark | Worst frame corner | Width off by | Height off by | Worst corner on the wall |', '|---|---|---|---|---|---|---|', ...rows].join('\n'), '\n');
+assert.ok(worstDoor < 1.5, `door: worst size error ${worstDoor}%`);
+assert.ok(worstSheet < 8, `sheet: worst size error ${worstSheet}%`);
+}
+
+// ---------- 2. phone size, touch ----------
+async function touch() {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage(); watch(page); await page.goto(HOME);
+  await page.locator('[data-do=sample]').tap(); await page.locator('[data-mark="0"]').waitFor();
+  const cdp = await ctx.newCDPSession(page);
+  const swipe = async (a: Pt, b: Pt) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [a] });
+    for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * i) / 8, y: a.y + ((b.y - a.y) * i) / 8 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(120);
+  };
+  const scroll = () => page.evaluate(() => scrollY);
+  const before = (await state(page)).marks[2], k = (await toScreen(page, before)).k, y0 = await scroll();
+  const h = (await page.locator('[data-mark="2"]').boundingBox())!, at = { x: h.x + 22, y: h.y + 22 };
+  await swipe(at, { x: at.x + 20, y: at.y - 40 });
+  const after = (await state(page)).marks[2];
+  assert.ok(Math.abs(after.x - before.x - 20 * k) < 1.5 * k && Math.abs(after.y - before.y + 40 * k) < 1.5 * k, 'touch moves a corner');
+  assert.equal(await scroll(), y0, 'the page stays still while a corner is dragged');
+  await swipe({ x: at.x + 20, y: at.y - 40 }, at);
+  await page.locator('.panel [data-go=frames]').tap();
+  const f0 = (await state(page)).frames[0], c0 = await toScreen(page, mid(f0.corners[0], f0.corners[2])), y1 = await scroll();
+  await swipe(c0, { x: c0.x + 50, y: c0.y + 10 });
+  const f1 = (await state(page)).frames[0], c1 = await toScreen(page, mid(f1.corners[0], f1.corners[2]));
+  assert.ok(Math.abs(c1.x - c0.x - 50) < 4 && Math.abs(c1.y - c0.y - 10) < 4, 'touch moves a frame');
+  assert.ok(f1.centreMm.x - f0.centreMm.x > 100); assert.equal(await scroll(), y1);
+  for (const s of ['photo', 'scale', 'frames', 'compare']) {
+    await page.locator(`.top [data-go=${s}]`).tap();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll on ${s}`);
+  }
+  console.log('ok  touch dragging at 375 px, no page scroll while dragging, no sideways scroll');
+  await ctx.close();
+}
+
+// ---------- 3. keyboard, and move buttons ----------
+async function keyboard() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); watch(page); await page.goto(HOME);
+  await page.locator('[data-do=sample]').click();
+  const m = page.locator('[data-mark="1"]'); await m.focus();
+  const a = (await state(page)).marks[1];
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('Shift+ArrowDown');
+  assert.deepEqual((await state(page)).marks[1], { x: a.x + 1, y: a.y + 10 });
+  await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Shift+ArrowUp');
+  await page.locator('summary', { hasText: 'Move without dragging' }).click();
+  await page.locator('[data-do=mark][data-v="3"]').click(); await page.locator('[aria-label="Move up"]').click();
+  await page.waitForTimeout(50);
+  await page.locator('[aria-label="Move down"]').click();
+  await page.locator('.panel [data-go=frames]').click();
+  await page.locator('polygon[data-frame="0"]').focus();
+  const c = (await state(page)).frames[0].centreMm; await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowUp');
+  const d = (await state(page)).frames[0].centreMm;
+  assert.ok(Math.abs(d.x - c.x - 12.7) < 1e-6 && Math.abs(d.y - c.y + 12.7) < 1e-6, 'arrow keys move a frame half an inch');
+  console.log('ok  keyboard and move buttons');
+  await page.close();
+}
+
+// ---------- 4. photo rotation and metadata ----------
+async function photo() {
+  const page = await browser.newPage(); watch(page); await page.goto(HOME);
+  const plain = Buffer.from(await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 400; c.height = 200; const x = c.getContext('2d')!;
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 400, 200); x.fillStyle = '#f00'; x.fillRect(0, 0, 100, 200); // red at the stored left
+    const b = await new Promise<Blob>((ok) => c.toBlob((v) => ok(v!), 'image/jpeg', 0.95)); return Array.from(new Uint8Array(await b.arrayBuffer()));
+  }));
+  // Orientation 6: turn a quarter clockwise. The camera name stands in for private details.
+  const secret = 'SECRETCAMERA\0', tiff = Buffer.alloc(8 + 2 + 24 + 4 + secret.length);
+  tiff.write('MM', 0); tiff.writeUInt16BE(42, 2); tiff.writeUInt32BE(8, 4); tiff.writeUInt16BE(2, 8);
+  tiff.writeUInt16BE(0x0110, 10); tiff.writeUInt16BE(2, 12); tiff.writeUInt32BE(secret.length, 14); tiff.writeUInt32BE(38, 18);
+  tiff.writeUInt16BE(0x0112, 22); tiff.writeUInt16BE(3, 24); tiff.writeUInt32BE(1, 26); tiff.writeUInt16BE(6, 30); tiff.write(secret, 38, 'latin1');
+  const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]), head = Buffer.from([0xff, 0xe1, 0, 0]); head.writeUInt16BE(body.length + 2, 2);
+  const photo = Buffer.concat([plain.subarray(0, 2), head, body, plain.subarray(2)]);
+  await page.locator('[data-set=photo]').setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: photo });
+  await page.locator('[data-mark="0"]').waitFor();
+  assert.deepEqual((await state(page)).photo, { width: 200, height: 400 }, 'the photo is turned upright');
+  const out = await page.evaluate(async () => {
+    const w = (window as any).wallfit, c = w.drawExport('preview') as HTMLCanvasElement, x = c.getContext('2d')!;
+    return { top: [...x.getImageData(100, 20, 1, 1).data], low: [...x.getImageData(100, 380, 1, 1).data], file: Array.from(new Uint8Array(await (await w.exportImage('preview')).arrayBuffer())) as number[] };
+  });
+  assert.ok(out.top[0] > 200 && out.top[1] < 60, 'red is at the top after turning'); assert.ok(out.low[1] > 200);
+  const file = Buffer.from(out.file);
+  assert.ok(photo.includes('SECRETCAMERA') && !file.includes('SECRETCAMERA') && !file.includes('Exif'), 'metadata is gone from the saved picture');
+  await page.locator('[data-go=photo]').click();
+  await page.locator('[data-set=photo]').setInputFiles({ name: 'x.heic', mimeType: 'image/heic', buffer: Buffer.from('not a photo') });
+  await page.locator('[role=alert]', { hasText: 'cannot open that photo' }).waitFor();
+  console.log('ok  photo rotation, metadata removed, unreadable photo explained');
+  await page.close();
+}
+
+// ---------- 5. widget ----------
+async function widget() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); watch(page); await page.goto(`${HOME}shop.html`);
+  await page.locator('#try').click(); await page.locator('[data-do=sample]').click();
+  await page.locator('.panel [data-go=frames]').click();
+  await page.locator('[data-do=size][data-v=large]').click(); await page.locator('[data-do=choose]').click();
+  assert.equal(await page.locator('#picked').innerText(), 'You picked 24 × 36 in.');
+  await page.locator('dialog').waitFor({ state: 'detached' }); assert.ok(await page.locator('input[value=large]').isChecked());
+  assert.ok(await page.evaluate(() => document.activeElement?.id === 'try'), 'focus goes back to the button');
+  console.log('ok  widget reports the chosen size and closes');
+  await page.close();
+}
+async function otherSite() {
+  // artwork on another site that does not allow copies
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); watch(page, /CORS|ERR_FAILED/); await page.goto(`${HOME}shop.html`);
+  await page.evaluate((url) => { (window as any).wallfit = (window as any).WallFit.open({ artwork: url, sizes: ['12x18 in', '24x36 in'], sampleRoom: { url: 'sample-room.png', width: 82, height: 204, unit: 'cm', corners: [{ x: 43, y: 303 }, { x: 365, y: 327 }, { x: 383, y: 979 }, { x: 77, y: 1035 }] }, onSelect() {} }).view; }, `http://127.0.0.1:${OTHER}/art.png`);
+  await page.locator('[data-do=sample]').click(); await page.locator('.panel [data-go=frames]').click();
+  await page.waitForTimeout(300);
+  await page.locator('.top [data-go=compare]').click(); await page.locator('[data-do=save]').click();
+  await page.locator('[data-live=saved]', { hasText: 'does not allow copies' }).waitFor();
+  const shot = await page.locator('.stage').screenshot(); writeFileSync('test-output/other-site.png', shot);
+  console.log('ok  artwork from another site is shown, and the blocked save is explained');
+  await page.close();
+}
+
+// Each check has its own page, so they can all run at the same time.
+await Promise.all([accuracy(), touch(), keyboard(), photo(), widget(), otherSite()]);
+
+await browser.close(); site.close(); other.close();
+assert.deepEqual(problems, [], 'console errors');
+assert.deepEqual([...requests].sort(), [`127.0.0.1:${PORT}`, `127.0.0.1:${OTHER}`].sort(), 'no other hosts are contacted');
+console.log('ok  no console errors, no other hosts contacted');
