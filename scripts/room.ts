@@ -180,3 +180,10 @@ export function encodePng({ width, height, data }: Room): Buffer {
 
 /** The camera behind the sample photo on the page: about 28 degrees to one side. */
 export const SAMPLE_CAMERA: Camera = { pos: [-300, 1150, 3700], yaw: 28, pitch: 4, focal: 1130, width: 1600, height: 1200 };
+
+/** The frame and cameras used by the accuracy checks: a 24 × 36 in frame, about 3.7 m away. */
+export const POSTER: Rect = { x: 2050, y: 480, width: 24 * 25.4, height: 36 * 25.4 };
+export const checkCamera = (yaw: number, pitch: number): Camera => {
+  const r = rad(yaw), away = 3700;
+  return { pos: [1250 - away * Math.sin(r), 1250, away * Math.cos(r)], yaw, pitch, focal: 1420, width: 2000, height: 1500 };
+};

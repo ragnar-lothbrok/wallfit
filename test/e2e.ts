@@ -4,11 +4,11 @@
  * Usage: npm run e2e, or node test/e2e.ts with "accuracy" or "page" for one half.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { chromium, type Page } from 'playwright-core';
 import { dist, mid, quadHeight, quadWidth, type Pt, type Quad } from '../src/geometry.ts';
-import { CEILING_TO_FLOOR, DOOR, encodePng, renderRoom, SAMPLE_CAMERA, SHEET, truePosition, trueQuad, trueWall, type Camera, type Rect } from '../scripts/room.ts';
+import { CEILING_TO_FLOOR, checkCamera, DOOR, encodePng, POSTER, renderRoom, SAMPLE_CAMERA, SHEET, truePosition, trueQuad, trueWall } from '../scripts/room.ts';
 import { serve } from '../scripts/serve.ts';
 
 const part = process.argv[2], PORT = part === 'accuracy' ? 4811 : 4801, OTHER = PORT + 1, HOME = `http://127.0.0.1:${PORT}/`;
@@ -83,16 +83,11 @@ async function dragMark(page: Page, i: number, to: Pt) {
 }
 
 // ---------- 1. accuracy on known rooms ----------
-const POSTER: Rect = { x: 2050, y: 480, width: 24 * 25.4, height: 36 * 25.4 };
-const camera = (yaw: number, pitch: number): Camera => {
-  const r = (yaw * Math.PI) / 180, away = 3700;
-  return { pos: [1250 - away * Math.sin(r), 1250, away * Math.cos(r)], yaw, pitch, focal: 1420, width: 2000, height: 1500 };
-};
 const rows: string[] = [];
 async function accuracy() {
 let worstRoom = 0, worstDoor = 0, worstSheet = 0;
 await Promise.all([[4, 2], [25, 3], [40, 4]].map(async ([yaw, pitch], n) => {
-  const cam = camera(yaw, pitch), truth = trueQuad(cam, POSTER), x0 = Math.min(...truth.map((p) => p.x)) - 12, y0 = Math.min(...truth.map((p) => p.y)) - 12;
+  const cam = checkCamera(yaw, pitch), truth = trueQuad(cam, POSTER), x0 = Math.min(...truth.map((p) => p.x)) - 12, y0 = Math.min(...truth.map((p) => p.y)) - 12;
   const near = { x: x0, y: y0, width: Math.max(...truth.map((p) => p.x)) + 12 - x0, height: Math.max(...truth.map((p) => p.y)) + 12 - y0 };
   const check = renderRoom(cam, [{ ...POSTER, colour: [0, 60, 255] }], 4, near);
   const png = encodePng(renderRoom(cam));
@@ -278,6 +273,44 @@ async function widget() {
   console.log('ok  widget reports the chosen size and closes');
   await page.close();
 }
+/** The shop example in the README, run exactly as written, and what it says about the result. */
+async function readme() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); watch(page);
+  const example = /```html\n([\s\S]*?)```/.exec(readFileSync('README.md', 'utf8'))![1];
+  await page.route('**/try.html', (r) => r.fulfill({ contentType: 'text/html', body: example }));
+  await page.goto(`${HOME}try.html`);
+  const wall = encodePng({ width: 800, height: 600, data: new Uint8Array(800 * 600 * 4).fill(210) });
+  const upload = async () => {
+    await page.locator('[data-set=photo]').setInputFiles({ name: 'wall.png', mimeType: 'image/png', buffer: wall });
+    await page.locator('.panel [data-go=frames]').click();
+  };
+  await page.locator('#try').click(); await upload();
+  await page.locator('[data-do=size][data-v="sku-2436"]').click();
+  const logged = page.waitForEvent('console'); await page.locator('[data-do=choose]').click();
+  const choice = await (await logged).args()[0].jsonValue() as any;
+  assert.equal(choice.size.id, 'sku-2436'); assert.deepEqual(Object.keys(choice).sort(), ['frameStyle', 'matMm', 'outerMm', 'size', 'widthPlusMinusMm']);
+  // landscape artwork turns the size sideways but keeps its id
+  await page.evaluate(() => { (window as any).WallFit.open({ artwork: 'art/coast.svg', sizes: ['12x18 in'], onSelect: (c: unknown) => { (window as any).got = c; } }); });
+  await page.waitForTimeout(200); await upload(); await page.locator('[data-do=choose]').click();
+  const got = await page.evaluate(() => (window as any).got);
+  assert.deepEqual(got.size, { id: '12x18 in', label: '18 × 12 in', width: 18, height: 12, unit: 'in' });
+  assert.deepEqual(got.outerMm, { width: 497.2, height: 344.8 });
+  console.log(`      landscape result: ${JSON.stringify(got)}`);
+  // a photo picker opened before a slow artwork arrives must still work afterwards
+  await page.route('**/slow.svg', async (r) => { await new Promise((ok) => setTimeout(ok, 300)); await r.fulfill({ contentType: 'image/svg+xml', body: readFileSync('site/art/hills.svg', 'utf8') }); });
+  const slow = page.waitForResponse('**/slow.svg');
+  await page.evaluate(() => { (window as any).WallFit.open({ artwork: 'slow.svg', sizes: ['12x18 in'] }); });
+  const picker = (await page.locator('[data-set=photo]').elementHandle())!;
+  await slow; await page.waitForTimeout(150);
+  assert.ok(await picker.evaluate((el) => el.isConnected), 'the photo input survives the artwork loading');
+  await page.locator('dialog button', { hasText: 'Close' }).click();
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  // without sizes there is nothing to choose, so onSelect is not offered
+  await page.evaluate(() => { (window as any).WallFit.open({ onSelect() {} }); }); await upload();
+  assert.equal(await page.locator('[data-do=choose]').count(), 0);
+  console.log('ok  README example, late artwork keeps the photo picker, sideways sizes keep their id, no choose button without sizes');
+  await page.close();
+}
 async function otherSite() {
   // artwork on another site that does not allow copies
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); watch(page, /CORS|ERR_FAILED/); await page.goto(`${HOME}shop.html`);
@@ -292,7 +325,7 @@ async function otherSite() {
 }
 
 // Each check has its own page, so they can all run at the same time.
-await Promise.all([...(part === 'page' ? [] : [accuracy()]), ...(part === 'accuracy' ? [] : [touch(), keyboard(), photo(), widget(), otherSite()])]);
+await Promise.all([...(part === 'page' ? [] : [accuracy()]), ...(part === 'accuracy' ? [] : [touch(), keyboard(), photo(), widget(), otherSite(), readme()])]);
 
 await browser.close(); site.close(); other.close();
 assert.deepEqual(problems, [], 'console errors');

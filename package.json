@@ -1,19 +1,26 @@
 {
   "name": "wallfit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Show a picture frame at its real size on a photo of your own wall, including photos taken at an angle.",
   "license": "MIT",
   "author": "Raghunandan Gupta",
   "private": true,
   "type": "module",
-  "repository": { "type": "git", "url": "git+https://github.com/ragnar-lothbrok/wallfit.git" },
-  "engines": { "node": ">=22.18" },
+  "homepage": "https://ragnar-lothbrok.github.io/wallfit/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ragnar-lothbrok/wallfit.git"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "build": "node scripts/build.ts",
     "dev": "node scripts/build.ts && node scripts/serve.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "e2e": "node scripts/build.ts && node test/e2e.ts"
+    "e2e": "node scripts/build.ts && node test/e2e.ts",
+    "slips": "node scripts/slips.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

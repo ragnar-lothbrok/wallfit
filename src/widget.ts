@@ -189,7 +189,7 @@ export class WallFitView {
   }
   private selection(f: Frame): Selection {
     const o = this.outer(f);
-    return { size: f.size, frameStyle: f.style, outerMm: { width: o.width, height: o.height }, matMm: f.mat, widthPlusMinusMm: this.frameEstimate(f)?.width.plusMinus ?? Infinity };
+    return { size: f.size, frameStyle: f.style, outerMm: { width: +o.width.toFixed(2), height: +o.height.toFixed(2) }, matMm: f.mat, widthPlusMinusMm: +(this.frameEstimate(f)?.width.plusMinus ?? Infinity).toFixed(1) };
   }
 
   /** Every gap and height on show, with its range. */
@@ -231,7 +231,8 @@ export class WallFitView {
       try { item.image = await loadImage(url, false); item.blocked = true; } catch { item.failed = true; }
     }
     if (item.image) for (const f of this.frames) if (f.art === at) this.turnToMatch(f);
-    this.render();
+    // The earlier steps do not show artwork. Redrawing them could replace a file input whose picker is open.
+    if (this.step === 'frames' || this.step === 'compare') this.render();
     return at;
   }
 
