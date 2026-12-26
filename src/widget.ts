@@ -105,6 +105,7 @@ export class WallFitView {
   private resizer: ResizeObserver;
   private error = '';
   private stageTouched = false;
+  private fromSample = false;
 
   constructor(host: HTMLElement, options: Options = {}) {
     this.o = options;
@@ -258,7 +259,8 @@ export class WallFitView {
 
   async openPhoto(file: Blob) {
     const url = URL.createObjectURL(file);
-    try { this.setPhoto(await loadImage(url, false)); this.error = ''; this.go('scale'); }
+    try { this.setPhoto(await loadImage(url, false)); this.error = '';
+      if (this.fromSample) { this.fromSample = false; this.setReference('a4'); } this.go('scale'); }
     catch { this.error = 'This browser cannot open that photo. If it is a HEIC photo from an iPhone, save or share it as a JPEG and try again.'; this.render(); }
     finally { URL.revokeObjectURL(url); }
   }
@@ -268,6 +270,7 @@ export class WallFitView {
     try {
       this.mode = 4;
       this.setPhoto(await loadImage(s.url, true));
+      this.fromSample = true;
       this.ref = { id: 'other', w: s.width, h: s.height, unit: s.unit };
       this.marks = s.corners.map((p) => ({ ...p })); this.stageTouched = true;
       this.error = ''; this.go('scale');
@@ -882,7 +885,7 @@ export class WallFitView {
       this.scene(x, this.frames, u, this.measures);
       write(lines, H, u);
     } else {
-      const list = this.variants(), crop = this.cropFor(list), tw = 800, cols = Math.min(2, Math.max(1, list.length)), u = 26;
+      const list = this.variants(), crop = this.cropFor(list), tw = 800, cols = Math.min(2, Math.max(1, list.length)), u = 36;
       const th = Math.round((tw * crop.h) / crop.w), row = th + u * 2.2;
       out.width = cols * tw + (cols - 1) * 12;
       const H = Math.ceil(list.length / cols) * row;
@@ -895,7 +898,7 @@ export class WallFitView {
         x.fillStyle = '#1d2b28'; x.font = `600 ${u}px system-ui, sans-serif`; x.textBaseline = 'middle';
         x.fillText(v.size.label, X + 12, Y + th + u * 1.1);
       });
-      write([foot], H, u * 0.8);
+      write([foot], H, u * 0.75);
     }
     return out;
   }
