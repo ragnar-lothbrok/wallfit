@@ -110,11 +110,15 @@ function floorColour(x: number, z: number): V {
   return [186 * k, 148 * k, 108 * k];
 }
 
-/** Draw the photo. `samples` squared rays per pixel give smooth edges. */
-export function renderRoom(c: Camera, painted: Painted[] = [], samples = 2): Room {
+/**
+ * Draw the photo. `samples` squared rays per pixel give smooth edges.
+ * With `only`, the rest of the picture is left white to save time.
+ */
+export function renderRoom(c: Camera, painted: Painted[] = [], samples = 2, only?: Rect): Room {
   const [r, d, f] = axes(c), o = c.pos;
-  const data = new Uint8Array(c.width * c.height * 4);
+  const data = new Uint8Array(c.width * c.height * 4).fill(255);
   for (let py = 0; py < c.height; py++) for (let px = 0; px < c.width; px++) {
+    if (only && !inside(px, py, only)) continue;
     let R = 0, G = 0, B = 0;
     for (let s = 0; s < samples * samples; s++) {
       const a = (px + ((s % samples) + 0.5) / samples - c.width / 2) / c.focal;

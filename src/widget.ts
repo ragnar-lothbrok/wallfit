@@ -85,6 +85,8 @@ export class WallFitView {
   private photo: HTMLCanvasElement | null = null;
   private marks: Pt[] = [];
   private mode: 4 | 2 = 4;
+  /** Marks of the mode that is not in use, so switching back does not lose them. */
+  private spare: Pt[] | null = null;
   private ref = { id: 'a4', w: 21, h: 29.7, unit: 'cm' as Unit };
   private length = { v: 100, unit: 'cm' as Unit };
   private line: [Pt, Pt] | null = null;
@@ -239,7 +241,7 @@ export class WallFitView {
     const x = c.getContext('2d')!;
     x.imageSmoothingQuality = 'high';
     x.drawImage(img, 0, 0, c.width, c.height); // browsers apply the photo's own rotation here
-    this.photo = c; this.frames = []; this.line = null; this.level = false; this.sel = 0;
+    this.photo = c; this.frames = []; this.line = null; this.spare = null; this.level = false; this.sel = 0;
     this.canvas.width = c.width; this.canvas.height = c.height;
     this.svg.setAttribute('viewBox', `0 0 ${c.width} ${c.height}`);
     this.defaultMarks();
@@ -609,11 +611,11 @@ export class WallFitView {
     this.el.classList.toggle('wide', wide && !this.stage.hidden);
     if (this.stage.hidden || !this.photo) return;
     const sw = wide ? this.el.clientWidth - 380 : this.el.clientWidth;
-    const maxH = wide ? Math.max(360, window.innerHeight * 0.8) : Math.max(220, window.innerHeight * 0.5);
+    const maxH = wide ? Math.max(360, window.innerHeight * 0.72) : Math.max(220, window.innerHeight * 0.46);
     const ratio = this.photo.height / this.photo.width;
     const w = Math.min(sw, maxH / ratio);
     this.fit = { w, h: w * ratio, sw: Math.max(1, sw), sh: w * ratio };
-    this.stage.style.height = `${this.fit.sh}px`;
+    this.stage.style.height = `${this.fit.sh + 52}px`; // 52 for the zoom bar
     this.applyZoom();
   }
 
@@ -759,7 +761,7 @@ export class WallFitView {
       case 'zoom-marks': this.zoomToMarks(); return;
       case 'zoom-in': this.zoomAt(this.zoom.z * 1.6); return;
       case 'zoom-out': this.zoomAt(this.zoom.z / 1.6); return;
-      case 'mode': if (+v !== this.mode) { this.mode = +v as 4 | 2; this.activeMark = 0; this.defaultMarks(); this.zoom = { z: 1, x: 0, y: 0 }; } break;
+      case 'mode': if (+v !== this.mode) { const back = this.spare; this.spare = this.marks; this.mode = +v as 4 | 2; this.activeMark = 0; if (back) this.marks = back; else this.defaultMarks(); this.zoom = { z: 1, x: 0, y: 0 }; } break;
       case 'mark': this.setActive(+v); return;
       case 'nudge': { const [x, y] = v.split(',').map(Number); this.nudge(x, y, 1, this.step === 'scale'); return; }
       case 'pick': this.sel = +v; break;

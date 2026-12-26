@@ -20,8 +20,8 @@ polygon.hit:focus-visible{stroke:#ffc53d;stroke-width:4;stroke-dasharray:none}
 .mark.line{background:rgba(150,72,20,.88)}
 .mark:focus-visible{outline:3px solid #ffc53d;outline-offset:2px}
 .loupe{position:absolute;top:8px;width:124px;height:124px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.45);pointer-events:none;display:none;background:#26302d}
-.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}
-.zoom button{width:44px;height:44px;padding:0;font-size:20px;background:rgba(255,255,255,.94)}
+.zoom{position:absolute;left:0;right:0;bottom:0;height:52px;padding:4px 8px;display:flex;gap:6px;justify-content:flex-end;background:#26302d}
+.zoom button{width:44px;height:44px;padding:0;font-size:20px;background:#fff}
 .zoom .tomarks{width:auto;padding:0 12px;font-size:14px}
 .panel{padding:16px;display:grid;gap:14px;align-content:start;min-width:0}
 h2{font-size:20px;line-height:1.25;margin:0}

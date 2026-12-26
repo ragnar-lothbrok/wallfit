@@ -1,17 +1,17 @@
 /**
  * Runs the built page in Chrome, does what a customer would do, and compares
  * the picture that comes out with the known truth of a synthetic room.
- * Usage: npm run e2e
+ * Usage: npm run e2e, or node test/e2e.ts with "accuracy" or "page" for one half.
  */
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { chromium, type Page } from 'playwright-core';
 import { dist, mid, quadHeight, quadWidth, type Pt, type Quad } from '../src/geometry.ts';
-import { DOOR, encodePng, renderRoom, SHEET, truePosition, trueQuad, trueWall, type Camera, type Rect } from '../scripts/room.ts';
+import { CEILING_TO_FLOOR, DOOR, encodePng, renderRoom, SAMPLE_CAMERA, SHEET, truePosition, trueQuad, trueWall, type Camera, type Rect } from '../scripts/room.ts';
 import { serve } from '../scripts/serve.ts';
 
-const PORT = 4801, OTHER = 4802, HOME = `http://127.0.0.1:${PORT}/`;
+const part = process.argv[2], PORT = part === 'accuracy' ? 4811 : 4801, OTHER = PORT + 1, HOME = `http://127.0.0.1:${PORT}/`;
 mkdirSync('test-output', { recursive: true });
 const solid = (w: number, h: number, c: number[]) => {
   const data = new Uint8Array(w * h * 4).map((_, i) => c[i % 4]);
@@ -92,7 +92,9 @@ const rows: string[] = [];
 async function accuracy() {
 let worstRoom = 0, worstDoor = 0, worstSheet = 0;
 await Promise.all([[4, 2], [25, 3], [40, 4]].map(async ([yaw, pitch], n) => {
-  const cam = camera(yaw, pitch), check = renderRoom(cam, [{ ...POSTER, colour: [0, 60, 255] }], 4), truth = trueQuad(cam, POSTER);
+  const cam = camera(yaw, pitch), truth = trueQuad(cam, POSTER), x0 = Math.min(...truth.map((p) => p.x)) - 12, y0 = Math.min(...truth.map((p) => p.y)) - 12;
+  const near = { x: x0, y: y0, width: Math.max(...truth.map((p) => p.x)) + 12 - x0, height: Math.max(...truth.map((p) => p.y)) + 12 - y0 };
+  const check = renderRoom(cam, [{ ...POSTER, colour: [0, 60, 255] }], 4, near);
   const png = encodePng(renderRoom(cam));
   if (yaw === 25) writeFileSync('test-output/room.png', png);
   const painted = findPatch(new Uint8Array(check.width * check.height).map((_, i) => check.data[i * 4]), check.width, check.height, 0, 40);
@@ -210,7 +212,25 @@ async function keyboard() {
   const c = (await state(page)).frames[0].centreMm; await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowUp');
   const d = (await state(page)).frames[0].centreMm;
   assert.ok(Math.abs(d.x - c.x - 12.7) < 1e-6 && Math.abs(d.y - c.y + 12.7) < 1e-6, 'arrow keys move a frame half an inch');
-  console.log('ok  keyboard and move buttons');
+  // floor line on the sample room, compared with the true height
+  await page.locator('[data-do=line-on]').click();
+  for (const [i, x] of [[0, 400], [1, 3300]]) {
+    const now = await page.evaluate((k) => (window as any).wallfit.line[k], i), p = await toScreen(page, now), q = await toScreen(page, truePosition(SAMPLE_CAMERA, { x, y: CEILING_TO_FLOOR }));
+    const h = (await page.locator(`[data-mark="${i}"]`).boundingBox())!;
+    await page.mouse.move(h.x + 22, h.y + 22); await page.mouse.down(); await page.mouse.move(h.x + 22 + q.x - p.x, h.y + 22 + q.y - p.y, { steps: 3 }); await page.mouse.up();
+  }
+  await page.locator('[data-set=level]').check();
+  await page.waitForTimeout(100);
+  const text = await page.locator('[data-live=facts]').innerText(), [, shown, range] = /above the floor line: about ([\d.]+) in, give or take ([\d.]+)/.exec(text)!;
+  const q = (await state(page)).frames[0].corners as Quad, truth = (CEILING_TO_FLOOR - trueWall(SAMPLE_CAMERA, mid(q[2], q[3])).y - 20) / 25.4; // 20 mm of frame edge below the print
+  assert.ok(Math.abs(+shown - truth) <= +range, `height ${shown} in, true ${truth}`);
+  // switching to two points and back keeps the corners
+  await page.locator('.top [data-go=scale]').click(); const kept = (await state(page)).marks;
+  await page.locator('[data-do=mode][data-v="2"]').click(); assert.equal((await state(page)).marks.length, 2);
+  await page.locator('[data-do=mode][data-v="4"]').click(); assert.deepEqual((await state(page)).marks, kept);
+  await page.locator('[data-set=refw]').fill('204'); await page.locator('[data-set=refh]').fill('82');
+  await page.locator('.note.warn', { hasText: 'not swapped' }).waitFor();
+  console.log(`ok  keyboard and move buttons; floor height shown ${shown} in, true ${truth.toFixed(2)} in; swapped sizes noticed`);
   await page.close();
 }
 
@@ -272,9 +292,9 @@ async function otherSite() {
 }
 
 // Each check has its own page, so they can all run at the same time.
-await Promise.all([accuracy(), touch(), keyboard(), photo(), widget(), otherSite()]);
+await Promise.all([...(part === 'page' ? [] : [accuracy()]), ...(part === 'accuracy' ? [] : [touch(), keyboard(), photo(), widget(), otherSite()])]);
 
 await browser.close(); site.close(); other.close();
 assert.deepEqual(problems, [], 'console errors');
-assert.deepEqual([...requests].sort(), [`127.0.0.1:${PORT}`, `127.0.0.1:${OTHER}`].sort(), 'no other hosts are contacted');
+assert.deepEqual([...requests].filter((h) => h !== `127.0.0.1:${PORT}` && h !== `127.0.0.1:${OTHER}`), [], 'no other hosts are contacted');
 console.log('ok  no console errors, no other hosts contacted');
