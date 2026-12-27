@@ -305,10 +305,19 @@ async function readme() {
   assert.ok(await picker.evaluate((el) => el.isConnected), 'the photo input survives the artwork loading');
   await page.locator('dialog button', { hasText: 'Close' }).click();
   await page.locator('dialog').waitFor({ state: 'detached' });
+  // the documentation pages load, and their links to the app work
+  for (const f of ['', 'widget.html', 'geometry.html']) {
+    const res = await page.goto(`${HOME}docs/${f}`); assert.equal(res!.status(), 200);
+    assert.ok((await page.locator('h1').innerText()).length > 5);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.body).fontSize === '17px'), `docs/${f} is styled and fits`);
+  }
+  await page.locator('nav a', { hasText: 'Open the app' }).click(); await page.locator('#app').waitFor();
+  await page.locator('footer a', { hasText: 'Documentation' }).click(); await page.waitForURL('**/docs/'); await page.locator('nav a[aria-current=page]', { hasText: 'Overview' }).waitFor();
+  await page.goto(`${HOME}try.html`);
   // without sizes there is nothing to choose, so onSelect is not offered
   await page.evaluate(() => { (window as any).WallFit.open({ onSelect() {} }); }); await upload();
   assert.equal(await page.locator('[data-do=choose]').count(), 0);
-  console.log('ok  README example, late artwork keeps the photo picker, sideways sizes keep their id, no choose button without sizes');
+  console.log('ok  README example, documentation pages, late artwork keeps the photo picker, sideways sizes keep their id, no choose button without sizes');
   await page.close();
 }
 async function otherSite() {

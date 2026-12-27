@@ -2,9 +2,27 @@
 
 See a picture frame at its real size on a photo of your own wall, including photos taken from one side.
 
-**[Open the page](https://ragnar-lothbrok.github.io/wallfit/)** and choose "Try the sample room", or add a photo of your own. The photo stays in your browser. There is also a [sample product page](https://ragnar-lothbrok.github.io/wallfit/shop.html) that uses the widget.
+WallFit is a web page and an embeddable widget. It is for people choosing a print, poster, frame or mirror who want to know which size suits their wall, and for shops that want fewer wrong-size orders. You add a photo, mark one object whose size you know, and the frame is drawn at the right size and angle. The photo stays in your browser.
+
+- **Try it:** [open the page](https://ragnar-lothbrok.github.io/wallfit/) and choose "Try the sample room", or add a photo of your own.
+- **For shops:** see the [sample product page](https://ragnar-lothbrok.github.io/wallfit/shop.html) that uses the widget.
+- **Documentation:** the pages in [`docs/`](docs/) give an overview, the widget reference and the geometry reference. They are built into the site under `/docs/`.
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ![A framed print and its measurements drawn on the sample room](docs/preview.jpg)
+
+## Features
+
+- **Camera angle corrected.** Mark four corners of a door, a picture or a sheet of paper. That gives both the scale and the angle of the wall.
+- **A plain range with every size**, such as "24 in wide, give or take 1 in". It grows as the frame moves away from what you marked.
+- **Warnings for poor marks:** corners nearly in a line, an object that is too small in the photo, or width and height that look swapped.
+- **Several frames at once**, with the gaps between them and their height above a floor or sofa line.
+- **Sizes in inches or centimetres**, preset or typed, with four frame finishes, an optional mat and your own artwork.
+- **Compare up to four sizes** side by side, and save the picture with the sizes written on it. Saved pictures carry no location or camera details.
+- **Touch, mouse and keyboard.** Handles have a magnifier, and everything that drags also moves with arrow keys and on-screen buttons.
+- **A shop widget** in one script, which tells your page which size was chosen.
+- **The geometry as its own module**, with no page code and no dependencies.
+- **No server.** Nothing is uploaded, there is no account and no tracking.
 
 ## How it works
 
@@ -160,7 +178,7 @@ So mark something large if you can. With a sheet of paper, stand close and hang 
 
 ## Use the geometry on its own
 
-`src/geometry.ts` and `src/units.ts` have no page code and no dependencies. The build also writes them as `dist/wallfit-geometry.js`.
+`src/geometry.ts` and `src/units.ts` have no page code and no dependencies. The build also writes them as `dist/wallfit-geometry.js`, and each release has that file.
 
 ```js
 import { calibrateQuad, project } from './wallfit-geometry.js'
@@ -169,21 +187,57 @@ const wall = calibrateQuad(corners, 210, 297) // photo pixels, then millimetres
 project(wall.toWall, { x: 900, y: 420 })      // where that pixel is on the wall
 ```
 
-## Development
+Every function is listed in [`docs/geometry.html`](docs/geometry.html).
 
-Needs Node 22.18 or later, and Chrome for the end-to-end check.
+## Run it yourself
+
+You need:
+
+- Node 22.18 or later (the scripts and tests are TypeScript that Node runs directly)
+- Google Chrome, only for the browser check (`npm run e2e`)
 
 ```sh
+git clone https://github.com/ragnar-lothbrok/wallfit.git
+cd wallfit
 npm ci
-npm run dev        # http://127.0.0.1:4173
-npm test           # geometry and units
-npm run e2e        # the page in Chrome
-npm run slips      # effect of small slips when placing corners
-npm run typecheck
+npm run dev
 ```
 
-The sample room is drawn by `scripts/room.ts`. No photographs are used.
+`npm run dev` builds into `dist/` and serves it at http://127.0.0.1:4173. The documentation pages are at http://127.0.0.1:4173/docs/. To use another port, run `npm run build` and then `node scripts/serve.ts 4180`.
+
+There is nothing to configure: no environment variables, no keys and no database. The shop widget is set up through the [options](#options) you pass to it.
+
+## Tests
+
+```sh
+npm run typecheck  # TypeScript, no output files
+npm test           # geometry, units, and documentation against the code
+npm run e2e        # builds, then runs the page in Chrome
+npm run slips      # prints the second accuracy table
+```
+
+- `npm test` has 29 tests. They cover the mapping on known views with exact answers, unit conversion, bad and nearly bad corners, the error range, and whether the documentation lists every option and function in the code.
+- `npm run e2e` runs seven checks in Chrome: measured accuracy on drawn rooms, touch dragging at phone width, keyboard and move buttons, photo rotation and metadata, the widget, artwork from another site, and the README example and documentation pages. `node test/e2e.ts accuracy` or `node test/e2e.ts page` runs half of them, after a build.
+- The same commands run on every push in GitHub Actions, which then publishes `dist/` to GitHub Pages.
+
+## Project layout
+
+| Path | What is in it |
+|---|---|
+| `src/geometry.ts`, `src/units.ts` | The measuring maths and unit handling. No page code |
+| `src/widget.ts`, `src/draw.ts`, `src/style.ts` | The steps, the drawing on the photo, and the styles |
+| `src/index.ts` | `WallFit.open` and `WallFit.mount` |
+| `site/` | The page, the sample shop page and the sample artworks |
+| `docs/` | Documentation pages (plain HTML, no build step) and the README picture |
+| `scripts/build.ts`, `scripts/serve.ts` | Build into `dist/`, and a small local server |
+| `scripts/room.ts` | Draws the sample room, and the test rooms with a known camera |
+| `scripts/slips.ts`, `scripts/preview.ts` | The slip table, and the README picture |
+| `test/` | Unit tests (`*.test.ts`) and the browser check (`e2e.ts`) |
+
+## Sample material
+
+The sample room and the three artworks are drawn in code. The shop page is made up and sells nothing. No photographs, real products or real customer data are used, and the accuracy figures come from drawn rooms, not from real walls.
 
 ## Licence
 
-MIT
+[MIT](LICENSE)

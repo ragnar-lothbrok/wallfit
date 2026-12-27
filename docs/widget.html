@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WallFit shop widget: embed snippet and options</title>
+<meta name="description" content="How to add WallFit to a product page: the embed snippet, every option, what your page is told, and the methods of the view.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="../art/shapes.svg">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<header><div><strong>WallFit docs</strong><nav aria-label="Documentation"><a href="index.html">Overview</a><a href="widget.html" aria-current="page">Shop widget</a><a href="geometry.html">Geometry module</a><a href="../">Open the app</a></nav></div></header>
+<main>
+
+<h1>Shop widget</h1>
+<p class="lead">One script adds a "See it on your wall" window to a product page. You pass the artwork and the sizes you sell. Your page is told which size the customer chose.</p>
+
+<h2 id="start">Quick start</h2>
+<p>Download <code>wallfit.js</code> from the <a href="https://github.com/ragnar-lothbrok/wallfit/releases/latest">latest release</a> and host it on your own site. It has no dependencies, makes no network requests of its own, and keeps its styles apart from yours.</p>
+<pre tabindex="0"><code>&lt;button type=&quot;button&quot; id=&quot;try&quot;&gt;See it on your wall&lt;/button&gt;
+
+&lt;script src=&quot;wallfit.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+  document.querySelector(&#x27;#try&#x27;).addEventListener(&#x27;click&#x27;, () =&gt; {
+    WallFit.open({
+      artwork: &#x27;/images/hills.jpg&#x27;,
+      sizes: [&#x27;12x18 in&#x27;, { id: &#x27;sku-2436&#x27;, width: 24, height: 36, unit: &#x27;in&#x27; }],
+      onSelect: (choice) =&gt; console.log(choice),
+    })
+  })
+&lt;/script&gt;</code></pre>
+<p><a href="../shop.html">See this working on a sample product page.</a></p>
+
+<h2 id="functions">The two functions</h2>
+<dl>
+<dt><code>WallFit.open(options)</code></dt>
+<dd>Shows a window over the page. Returns <code>{ view, close }</code>. <code>close()</code> closes the window. It also closes when a size is chosen, and focus goes back to the button that opened it.</dd>
+<dt><code>WallFit.mount(target, options)</code></dt>
+<dd>Puts WallFit inside an element of your page. <code>target</code> is the element or a CSS selector. Returns the <a href="#view">view</a>. It stays open after a choice.</dd>
+</dl>
+
+<h2 id="options">Options</h2>
+<p>All of them are optional.</p>
+<div class="scroll" tabindex="0"><table>
+<tr><th>Option</th><th>Type</th><th>Default</th><th>Meaning</th></tr>
+<tr id="opt-artwork"><td><code>artwork</code></td><td>string</td><td>none</td><td>Address of the artwork image. Without it, a plain panel is shown.</td></tr><tr id="opt-sizes"><td><code>sizes</code></td><td>list</td><td>none</td><td>Each entry is text such as <code>'24x36 in'</code>, <code>'50x70 cm'</code> or <code>'A3'</code>, or an object <code>{ id, label, width, height, unit }</code>. Without sizes, people can type any size and add their own artwork, but there is no choose button.</td></tr><tr id="opt-onSelect"><td><code>onSelect</code></td><td>function</td><td>none</td><td>Called with the <a href="#choice">choice</a> when the customer presses the choose button. Needs <code>sizes</code>; without them it is never called.</td></tr><tr id="opt-onClose"><td><code>onClose</code></td><td>function</td><td>none</td><td>Called when the window closes, also after a choice. <code>open</code> only.</td></tr><tr id="opt-units"><td><code>units</code></td><td>&#x27;in&#x27; or &#x27;cm&#x27;</td><td>unit of the first size, or &#x27;in&#x27;</td><td>Used for measurements on screen and for sizes that do not name a unit.</td></tr><tr id="opt-sizeIs"><td><code>sizeIs</code></td><td>&#x27;print&#x27; or &#x27;outside&#x27;</td><td>&#x27;print&#x27;</td><td>Whether sizes describe the print or the outside of the frame.</td></tr><tr id="opt-frameStyle"><td><code>frameStyle</code></td><td>text</td><td>&#x27;black&#x27;</td><td>First finish shown: <code>'black'</code>, <code>'white'</code>, <code>'oak'</code>, <code>'walnut'</code> or <code>'none'</code>.</td></tr><tr id="opt-frameStyles"><td><code>frameStyles</code></td><td>list</td><td>all five</td><td>Finishes on offer. Include <code>frameStyle</code> in it.</td></tr><tr id="opt-frameEdgeMm"><td><code>frameEdgeMm</code></td><td>number</td><td>20</td><td>Width of the visible frame edge, in millimetres.</td></tr><tr id="opt-matMm"><td><code>matMm</code></td><td>number</td><td>0</td><td>Width of the mat, in millimetres.</td></tr><tr id="opt-title"><td><code>title</code></td><td>text</td><td>&#x27;See it on your wall&#x27;</td><td>Heading of the window. <code>open</code> only.</td></tr><tr id="opt-chooseLabel"><td><code>chooseLabel</code></td><td>text</td><td>&#x27;Choose this size&#x27;</td><td>Text of the choose button.</td></tr><tr id="opt-artworks"><td><code>artworks</code></td><td>list</td><td>none</td><td>Artworks to pick from, as <code>[{ url, name }]</code>. The picker only appears when <code>sizes</code> is left out.</td></tr><tr id="opt-sampleRoom"><td><code>sampleRoom</code></td><td>object</td><td>none</td><td>Adds a "Try the sample room" button. See <a href="#sample-room">sample room</a>.</td></tr>
+</table></div>
+
+<h3 id="sample-room">Sample room</h3>
+<p>A photo with the marks already placed, so customers can try the tool before taking their own photo.</p>
+<pre tabindex="0"><code>sampleRoom: {
+  url: &#x27;sample-room.png&#x27;,
+  width: 82, height: 204, unit: &#x27;cm&#x27;, // real size of the marked object, here a door
+  corners: [ // where its corners are, in pixels from the top left of the photo
+    { x: 43, y: 302 },  // top left
+    { x: 365, y: 327 }, // top right
+    { x: 383, y: 980 }, // bottom right
+    { x: 77, y: 1035 }, // bottom left
+  ],
+}</code></pre>
+<p>Keep this photo to 2000 pixels or less on its long side. Larger photos are reduced first, and the corners would no longer match.</p>
+
+<h2 id="choice">What <code>onSelect</code> gets</h2>
+<p>This is the result for <code>'12x18 in'</code> with a landscape artwork:</p>
+<pre tabindex="0"><code>{
+  size: { id: &#x27;12x18 in&#x27;, label: &#x27;18 × 12 in&#x27;, width: 18, height: 12, unit: &#x27;in&#x27; },
+  frameStyle: &#x27;black&#x27;,
+  outerMm: { width: 497.2, height: 344.8 },
+  matMm: 0,
+  widthPlusMinusMm: 4.9,
+}</code></pre>
+<div class="scroll" tabindex="0"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr id="choice-size"><td><code>size</code></td><td>The chosen size as hung on the wall. <code>id</code> is the id you gave, or the text you wrote for a size given as text.</td></tr>
+<tr id="choice-frameStyle"><td><code>frameStyle</code></td><td>The chosen finish.</td></tr>
+<tr id="choice-outerMm"><td><code>outerMm</code></td><td>Width and height of the outside of the frame, in millimetres.</td></tr>
+<tr id="choice-matMm"><td><code>matMm</code></td><td>Width of the mat, in millimetres.</td></tr>
+<tr id="choice-widthPlusMinusMm"><td><code>widthPlusMinusMm</code></td><td>How far off the drawn width could be, in millimetres. It describes the preview, not the product.</td></tr>
+</table></div>
+<p class="note"><b>Sizes can come back turned.</b> WallFit turns each size to match the artwork, so 12 × 18 becomes 18 × 12 for a landscape image. Width, height, <code>outerMm</code> and the automatic label are all as hung on the wall. <code>size.id</code> never changes, so use it to find the product.</p>
+
+<h2 id="view">The view</h2>
+<dl>
+<dt id="view-getState"><code>view.getState()</code></dt>
+<dd>The current step, the photo size, the marks, and for each frame its size, its centre on the wall in millimetres and its corners in photo pixels.</dd>
+<dt id="view-openPhoto"><code>view.openPhoto(file)</code></dt>
+<dd>Opens a photo from a <code>File</code> or <code>Blob</code>, as if the customer had added it.</dd>
+<dt id="view-exportImage"><code>view.exportImage('preview' | 'comparison')</code></dt>
+<dd>A promise of the saved picture as a JPEG <code>Blob</code>. Use it once a frame has been placed. For the comparison, open the Compare step first. It is rejected if the artwork comes from a site that does not allow copies.</dd>
+<dt id="view-drawExport"><code>view.drawExport('preview' | 'comparison')</code></dt>
+<dd>The same picture as a canvas element.</dd>
+<dt id="view-destroy"><code>view.destroy()</code></dt>
+<dd>Removes WallFit from the page.</dd>
+</dl>
+
+<h2 id="notes">Things to know</h2>
+<ul>
+<li><b>Artwork on another domain.</b> Browsers do not let a page save a picture that includes an image from another site, unless that site allows it. The preview still works and the customer is told why saving does not. To allow saving, serve the image with an <code>Access-Control-Allow-Origin</code> header.</li>
+<li><b>Content security policy.</b> Allow <code>blob:</code> in <code>img-src</code>, and inline styles.</li>
+<li><b>Privacy.</b> The customer's photo is read in their browser and is never sent anywhere, including to your site.</li>
+<li><b>Browsers.</b> Automated checks run in Chrome. Firefox and Safari have not been tested yet.</li>
+</ul>
+
+</main>
+<footer>WallFit is open source under the MIT licence. <a href="https://github.com/ragnar-lothbrok/wallfit">Code on GitHub</a>.</footer>
+</body>
+</html>

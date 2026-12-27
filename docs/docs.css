@@ -1,0 +1,38 @@
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2b28;background:#f4f6f3}
+header{background:#fff;border-bottom:1px solid #d5dad6}
+header div,main,footer{max-width:900px;margin:0 auto;padding:0 18px}
+header div{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;padding-top:10px;padding-bottom:10px}
+header strong{font-size:19px;margin-right:auto}
+nav{display:flex;flex-wrap:wrap;gap:2px 18px}
+nav a{padding:8px 0;font-weight:600;text-decoration:none;color:#465450;border-bottom:3px solid transparent}
+nav a[aria-current=page]{color:#0b5548;border-bottom-color:#0f6b5b}
+main{padding-top:28px;padding-bottom:20px}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.12;letter-spacing:-.015em;margin:0 0 10px;text-wrap:balance}
+h2{font-size:24px;line-height:1.25;margin:40px 0 8px}
+h3{font-size:18px;margin:28px 0 4px}
+p,ul,ol,dl{margin:0 0 14px;max-width:70ch}
+.lead{font-size:19px;color:#3d4b47}
+a{color:#0b5548}
+a:focus-visible,pre:focus-visible,.scroll:focus-visible{outline:3px solid #c98700;outline-offset:2px}
+img{max-width:100%;height:auto;display:block;border:1px solid #d5dad6;border-radius:8px}
+code{font:14.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#e6ebe7;padding:1px 5px;border-radius:4px}
+pre{background:#1d2b28;color:#eaf1ed;padding:14px 16px;border-radius:8px;overflow:auto;margin:0 0 16px}
+pre code{background:none;padding:0;color:inherit}
+.scroll{overflow-x:auto;margin:0 0 16px}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:16px;background:#fff}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border:1px solid #d5dad6}
+th{background:#e9eeea}
+td:first-child{white-space:nowrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;padding:0;list-style:none;max-width:none}
+.cards li{background:#fff;border:1px solid #d5dad6;border-radius:8px;padding:12px 14px}
+.cards b{display:block}
+.buttons{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 26px}
+.buttons a{display:inline-block;padding:10px 16px;border-radius:8px;border:1px solid #0f6b5b;font-weight:600;text-decoration:none}
+.buttons a:first-child{background:#0f6b5b;color:#fff}
+.note{border-left:4px solid #d98a1f;background:#fff5e4;padding:10px 14px;max-width:70ch;margin:0 0 16px}
+dt{font-weight:650;margin-top:12px}
+dt code{font-size:15px}
+dd{margin:2px 0 0}
+footer{padding-top:18px;padding-bottom:40px;color:#465450;font-size:15px}
