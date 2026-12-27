@@ -174,6 +174,10 @@ async function touch() {
   const after = (await state(page)).marks[2];
   assert.ok(Math.abs(after.x - before.x - 20 * k) < 1.5 * k && Math.abs(after.y - before.y + 40 * k) < 1.5 * k, 'touch moves a corner');
   assert.equal(await scroll(), y0, 'the page stays still while a corner is dragged');
+  await page.locator('[data-do=undo]').tap(); assert.deepEqual((await state(page)).marks[2], before, 'undo puts the corner back');
+  await page.locator('[data-do=redo]').tap(); assert.deepEqual((await state(page)).marks[2], after, 'redo moves it again');
+  const bar = await page.evaluate(() => [...document.querySelector('#app')!.shadowRoot!.querySelectorAll('.zoom button')].map((b) => b.getBoundingClientRect()).map((r) => [r.left, r.right]));
+  assert.ok(bar.every(([l, r], i) => l >= 0 && r <= 375 && (!i || l >= bar[i - 1][1])), 'undo, redo and zoom buttons fit side by side on a phone');
   await swipe({ x: at.x + 20, y: at.y - 40 }, at);
   await page.locator('.panel [data-go=frames]').tap();
   const f0 = (await state(page)).frames[0], c0 = await toScreen(page, mid(f0.corners[0], f0.corners[2])), y1 = await scroll();
@@ -320,6 +324,130 @@ async function readme() {
   console.log('ok  README example, documentation pages, late artwork keeps the photo picker, sideways sizes keep their id, no choose button without sizes');
   await page.close();
 }
+
+// ---------- 6. undo, second-object check, layouts, hanging guide ----------
+async function features() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); watch(page); await page.goto(HOME);
+  await page.locator('[data-do=sample]').click(); await page.locator('[data-mark="0"]').waitFor();
+  const undo = page.locator('[data-do=undo]'), redo = page.locator('[data-do=redo]'), near = (a: number, b: number, by: number, what: string) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} against ${b}`);
+  const drag = async (handle: number, now: Pt, to: Pt) => {
+    const a = await toScreen(page, now), b = await toScreen(page, to), h = (await page.locator(`[data-mark="${handle}"]`).boundingBox())!;
+    await page.mouse.move(h.x + 22, h.y + 22); await page.mouse.down(); await page.mouse.move(h.x + 22 + b.x - a.x, h.y + 22 + b.y - a.y, { steps: 3 }); await page.mouse.up();
+  };
+  // undo and redo
+  assert.ok(await undo.isDisabled() && await redo.isDisabled(), 'nothing to undo at the start');
+  const start = (await state(page)).marks as Pt[];
+  await page.locator('[data-mark="1"]').focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+  assert.equal((await state(page)).marks[1].x, start[1].x + 3);
+  await undo.click(); assert.deepEqual((await state(page)).marks, start, 'three quick arrow presses undo as one step');
+  assert.ok(await undo.isDisabled() && await redo.isEnabled());
+  assert.ok(await page.evaluate(() => (document.querySelector('#app')!.shadowRoot!.activeElement as HTMLElement).dataset.do === 'redo'), 'focus moves on when Undo switches off');
+  await page.keyboard.press('Control+Shift+Z'); assert.equal((await state(page)).marks[1].x, start[1].x + 3, 'redo from the keyboard');
+  await page.keyboard.press('Control+Z'); assert.deepEqual((await state(page)).marks, start, 'undo from the keyboard');
+  await drag(2, start[2], { x: start[2].x + 40, y: start[2].y - 25 });
+  assert.notDeepEqual((await state(page)).marks[2], start[2]); assert.ok(await redo.isDisabled(), 'a new change clears redo');
+  await undo.click(); assert.deepEqual((await state(page)).marks, start, 'a drag is one step');
+  // a second known length: one metre of wall to the right of the door
+  await page.locator('[data-do=check-on]').click(); await page.locator('[data-mark="1"]', { hasText: 'C2' }).waitFor();
+  assert.equal((await state(page)).check, null, 'no result before a length is entered');
+  await page.locator('[data-live=check]', { hasText: 'Enter the real distance' }).waitFor();
+  const ends = [{ x: 1300, y: 1100 }, { x: 2300, y: 1100 }].map((p) => truePosition(SAMPLE_CAMERA, p));
+  for (const i of [0, 1]) await drag(i, await page.evaluate((k) => (window as any).wallfit.check.pts[k], i), ends[i]);
+  await page.locator('[data-set=chk]').fill('100');
+  const good = (await state(page)).check;
+  assert.ok(good.within && Math.abs(good.differenceMm) <= good.plusMinusMm && good.enteredMm === 1000, `second length: ${JSON.stringify(good)}`);
+  near(good.measuredMm, 1000, 25, 'one metre measured through the page');
+  await page.locator('[data-live=check] .note:not(.warn)', { hasText: 'the scale holds at this spot' }).waitFor();
+  await page.locator('[data-set=chk]').fill('120');
+  assert.equal((await state(page)).check.within, false);
+  await page.locator('[data-live=check] .note.warn', { hasText: 'too short' }).waitFor();
+  await page.locator('[data-do=check-move]').click(); assert.equal(await page.locator('[data-mark]').count(), 4, 'back to the four corners');
+  assert.deepEqual((await state(page)).marks, start, 'the check does not move the corners');
+  await page.locator('[data-do=check-off]').click(); assert.equal((await state(page)).check, null);
+  await undo.click(); assert.equal((await state(page)).check.enteredMm, 1200, 'removing the check can be undone');
+  await page.locator('[data-set=chk]').fill('100');
+  const checked = (await state(page)).check;
+  // layouts
+  await page.locator('.panel [data-go=frames]').click();
+  type F = { centreMm: Pt; outerMm: { width: number; height: number } };
+  const frames = async () => (await state(page)).frames as F[];
+  const gapAcross = (a: F, b: F) => b.centreMm.x - b.outerMm.width / 2 - (a.centreMm.x + a.outerMm.width / 2);
+  const one = await frames(); assert.equal(one.length, 1);
+  assert.equal(await page.locator('[data-set=gap]').inputValue(), '2');
+  await page.locator('[data-do=arrange][data-v=row]').click();
+  const row = await frames(); assert.equal(row.length, 3, 'a row from one frame makes three');
+  near(gapAcross(row[0], row[1]), 50.8, 0.02, 'row gap'); near(gapAcross(row[1], row[2]), 50.8, 0.02, 'row gap'); near(row[0].centreMm.y, row[2].centreMm.y, 1e-6, 'row is level');
+  const facts = await page.locator('[data-live=facts]').innerText();
+  assert.equal(facts.match(/Gap between frame \d and frame \d: about 2 in/g)?.length, 2, `gaps as shown: ${facts}`);
+  await undo.click(); assert.deepEqual(await frames(), one, 'a layout is one step to undo'); await redo.click(); assert.deepEqual(await frames(), row);
+  await page.locator('[data-do=arrange][data-v=grid]').click();
+  const grid = await frames(); assert.equal(grid.length, 3, 'a layout keeps the frames you have');
+  near(grid[0].centreMm.x, grid[2].centreMm.x, 1e-6, 'grid column'); near(grid[0].centreMm.y, grid[1].centreMm.y, 1e-6, 'grid row');
+  near(grid[2].centreMm.y - grid[0].centreMm.y, grid[0].outerMm.height + 50.8, 0.02, 'grid gap down');
+  await page.locator('[data-set=gap]').fill('3'); await page.locator('[data-do=arrange][data-v=steps]').click();
+  const steps = await frames();
+  near(gapAcross(steps[0], steps[1]), 76.2, 0.02, 'steps gap'); near(steps[0].centreMm.y - steps[1].centreMm.y, 0.4 * steps[0].outerMm.height, 0.02, 'steps rise');
+  await page.locator('[data-set=gap]').fill('900'); await page.locator('[data-do=arrange][data-v=row]').click();
+  await page.locator('.note.warn[role=status]', { hasText: 'does not fit in this photo' }).waitFor();
+  assert.deepEqual(await frames(), steps, 'a layout that does not fit changes nothing');
+  await page.locator('[data-set=gap]').fill('2'); await page.locator('[data-do=arrange][data-v=row]').click();
+  assert.equal(await page.locator('.note.warn[role=status]').count(), 0);
+  // snapping while dragging
+  const pull = async (i: number, dx: number, dy: number) => {
+    const f = (await state(page)).frames[i], c = await toScreen(page, mid(f.corners[0], f.corners[2]));
+    await page.mouse.move(c.x, c.y); await page.mouse.down(); await page.mouse.move(c.x + dx / 2, c.y + dy / 2); await page.mouse.move(c.x + dx, c.y + dy); await page.mouse.up();
+    return frames();
+  };
+  const tidy = await frames();
+  const nudged = await pull(2, 5, 3);
+  near(gapAcross(nudged[1], nudged[2]), 50.8, 0.02, 'a small drag snaps back to the gap'); near(nudged[2].centreMm.y, tidy[2].centreMm.y, 1e-6, 'and back in line');
+  const far = await pull(2, 60, 45);
+  assert.ok(gapAcross(far[1], far[2]) > 80 && Math.abs(far[2].centreMm.y - tidy[2].centreMm.y) > 30, 'a long drag is free');
+  await undo.click(); near(gapAcross((await frames())[1], (await frames())[2]), 50.8, 0.02, 'undo after a drag');
+  await page.locator('[data-set=snap]').uncheck();
+  const loose = await pull(2, 5, 3);
+  assert.ok(Math.abs(gapAcross(loose[1], loose[2]) - 50.8) > 1, 'with snapping off a small drag moves the frame');
+  await page.locator('[data-set=snap]').check(); await undo.click();
+  // hanging guide, against the true wall
+  await page.locator('[data-do=line-on]').click();
+  for (const [i, x] of [[0, 400], [1, 3300]]) await drag(i, await page.evaluate((k) => (window as any).wallfit.line[k], i), truePosition(SAMPLE_CAMERA, { x, y: CEILING_TO_FLOOR }));
+  await page.locator('[data-set=level]').check();
+  await page.locator('.panel [data-go=compare]').click();
+  const guide = () => page.evaluate(() => (window as any).wallfit.getGuide());
+  const g0 = await guide(), truth = g0.frames.map((f: any) => trueWall(SAMPLE_CAMERA, f.nailInPhoto)) as Pt[];
+  assert.equal(g0.frames.length, 3); assert.equal(g0.levelWith, 'line'); assert.equal(g0.dropMm, 0);
+  g0.frames.forEach((f: any, i: number) => {
+    near(f.aboveLine.mm, CEILING_TO_FLOOR - truth[i].y, f.aboveLine.plusMinusMm, `nail ${i + 1} above the floor`);
+    near(f.fromReference.rightMm, truth[i].x - DOOR.x, f.fromReference.plusMinusMm, `nail ${i + 1} right of the door corner`);
+    near(f.fromReference.downMm, truth[i].y - DOOR.y, f.fromReference.plusMinusMm, `nail ${i + 1} below the door corner`);
+    if (i) { near(f.fromFirst.rightMm, truth[i].x - truth[0].x, f.fromFirst.plusMinusMm, `nail ${i + 1} right of nail 1`); near(f.fromFirst.downMm, truth[i].y - truth[0].y, f.fromFirst.plusMinusMm, `nail ${i + 1} level with nail 1`); }
+    else assert.equal(f.fromFirst, null);
+  });
+  const words = await page.locator('[data-live=guide]').innerText();
+  assert.match(words, /Nail 2: [\d.]+ in to the right of nail 1, level with it \(give or take [\d.]+ in\)/);
+  assert.match(words, /Nail 1: [\d.]+ in above the floor line/); assert.match(words, /Put the nail lower by the distance/);
+  await page.locator('[data-set=drop]').fill('2');
+  const g1 = await guide(); assert.equal(g1.dropMm, 50.8);
+  near(g0.frames[0].aboveLine.mm - g1.frames[0].aboveLine.mm, 50.8, 0.3, 'the hanger drop lowers the nail');
+  await page.locator('[data-live=guide]', { hasText: '2 in below its top edge' }).waitFor();
+  const sheet = await page.evaluate(async () => {
+    const w = (window as any).wallfit, c = w.drawExport('guide') as HTMLCanvasElement, d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let red = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 170 && d[i + 1] < 90 && d[i + 2] < 80) red++; if (d[i] < 60 && d[i + 1] < 70 && d[i + 2] < 70) dark++; }
+    return { width: c.width, height: c.height, red, dark, file: Array.from(new Uint8Array(await (await w.exportImage('guide')).arrayBuffer())) as number[] };
+  });
+  assert.ok(sheet.width === 1240 && sheet.height > 900 && sheet.red > 300 && sheet.dark > 5000, `guide sheet: ${JSON.stringify({ ...sheet, file: 0 })}`);
+  const file = Buffer.from(sheet.file); assert.ok(file[0] === 0xff && file[1] === 0xd8 && !file.includes('Exif'));
+  writeFileSync('test-output/guide.jpg', file);
+  const saved = page.waitForEvent('download'); await page.locator('[data-do=save-guide]').click();
+  assert.equal((await saved).suggestedFilename(), 'wallfit-guide.jpg');
+  // without a floor line the guide still places every nail from the marked object
+  await page.locator('.top [data-go=frames]').click(); await page.locator('[data-do=line-off]').click();
+  const bare = await guide(); assert.equal(bare.line, null); assert.equal(bare.levelWith, 'reference'); assert.equal(bare.frames[1].aboveLine, null); assert.ok(bare.frames[1].fromReference && bare.frames[1].fromFirst);
+  assert.deepEqual((await state(page)).check, checked, 'the second-object check is kept through all of this');
+  console.log(`ok  undo and redo, second-object check (${good.measuredMm} mm for a true 1000), layouts and snapping, hanging guide within its range`);
+  await page.close();
+}
 async function otherSite() {
   // artwork on another site that does not allow copies
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }); watch(page, /CORS|ERR_FAILED/); await page.goto(`${HOME}shop.html`);
@@ -328,13 +456,17 @@ async function otherSite() {
   await page.waitForTimeout(300);
   await page.locator('.top [data-go=compare]').click(); await page.locator('[data-do=save]').click();
   await page.locator('[data-live=saved]', { hasText: 'does not allow copies' }).waitFor();
+  // the hanging guide has no artwork in it, so it still saves
+  const sheet = page.waitForEvent('download'); await page.locator('[data-do=save-guide]').click();
+  assert.equal((await sheet).suggestedFilename(), 'wallfit-guide.jpg');
+  await page.locator('[data-live=saved]', { hasText: 'Saved' }).waitFor();
   const shot = await page.locator('.stage').screenshot(); writeFileSync('test-output/other-site.png', shot);
   console.log('ok  artwork from another site is shown, and the blocked save is explained');
   await page.close();
 }
 
 // Each check has its own page, so they can all run at the same time.
-await Promise.all([...(part === 'page' ? [] : [accuracy()]), ...(part === 'accuracy' ? [] : [touch(), keyboard(), photo(), widget(), otherSite(), readme()])]);
+await Promise.all([...(part === 'page' ? [] : [accuracy()]), ...(part === 'accuracy' ? [] : [touch(), keyboard(), photo(), widget(), features(), otherSite(), readme()])]);
 
 await browser.close(); site.close(); other.close();
 assert.deepEqual(problems, [], 'console errors');

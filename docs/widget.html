@@ -83,22 +83,53 @@
 <h2 id="view">The view</h2>
 <dl>
 <dt id="view-getState"><code>view.getState()</code></dt>
-<dd>The current step, the photo size, the marks, and for each frame its size, its centre on the wall in millimetres and its corners in photo pixels.</dd>
+<dd>The current step, the photo size, the marks, and for each frame its size, its centre on the wall in millimetres and its corners in photo pixels. Also <code>check</code>, the result of the second-object check (<code>measuredMm</code>, <code>enteredMm</code>, <code>differenceMm</code>, <code>plusMinusMm</code>, <code>within</code>) or <code>null</code>, and <code>canUndo</code> and <code>canRedo</code>.</dd>
+<dt id="view-undo"><code>view.undo()</code></dt>
+<dd>Takes back the last change to the marks, sizes, frames or lines, as the Undo button does. Returns <code>false</code> when there is nothing to undo. History starts again with each photo and is not kept after a reload.</dd>
+<dt id="view-redo"><code>view.redo()</code></dt>
+<dd>Puts back the change that was last undone. Returns <code>false</code> when there is none.</dd>
+<dt id="view-getGuide"><code>view.getGuide()</code></dt>
+<dd>The hanging guide as numbers, or <code>null</code> before a frame is placed. See <a href="#guide">hanging guide</a>.</dd>
 <dt id="view-openPhoto"><code>view.openPhoto(file)</code></dt>
 <dd>Opens a photo from a <code>File</code> or <code>Blob</code>, as if the customer had added it.</dd>
-<dt id="view-exportImage"><code>view.exportImage('preview' | 'comparison')</code></dt>
-<dd>A promise of the saved picture as a JPEG <code>Blob</code>. Use it once a frame has been placed. For the comparison, open the Compare step first. It is rejected if the artwork comes from a site that does not allow copies.</dd>
-<dt id="view-drawExport"><code>view.drawExport('preview' | 'comparison')</code></dt>
+<dt id="view-exportImage"><code>view.exportImage('preview' | 'comparison' | 'guide')</code></dt>
+<dd>A promise of the saved picture as a JPEG <code>Blob</code>. Use it once a frame has been placed. For the comparison, open the Compare step first. The preview and comparison are rejected if the artwork comes from a site that does not allow copies. The guide has no artwork in it, so it is not.</dd>
+<dt id="view-drawExport"><code>view.drawExport('preview' | 'comparison' | 'guide')</code></dt>
 <dd>The same picture as a canvas element.</dd>
 <dt id="view-destroy"><code>view.destroy()</code></dt>
 <dd>Removes WallFit from the page.</dd>
 </dl>
 
+<h2 id="guide">Hanging guide</h2>
+<p>On the Compare step the customer sees where each nail goes and can save it as a sheet. <code>view.getGuide()</code> gives the same as numbers, all in millimetres:</p>
+<pre tabindex="0"><code>{
+  dropMm: 0,              // hanger distance below the top edge, as entered
+  levelWith: &#x27;line&#x27;,      // &#x27;line&#x27; if frames are levelled with the floor or sofa line, else &#x27;reference&#x27;
+  line: &#x27;floor&#x27;,          // &#x27;floor&#x27;, &#x27;sofa&#x27; or null
+  frames: [{
+    label, outerMm: { width, height },
+    nailOnWall: { x, y }, // from the top left corner of the marked object
+    nailInPhoto: { x, y },
+    fromReference: { rightMm, downMm, plusMinusMm },
+    fromFirst: { rightMm, downMm, plusMinusMm }, // null for the first frame
+    aboveLine: { mm, plusMinusMm },              // null without a line
+  }],
+}</code></pre>
+<p>The nail point is the middle of the top edge of the frame, lowered by <code>dropMm</code>. <code>rightMm</code> and <code>downMm</code> are negative for left and up. These are estimates from a photo: the sheet tells the customer to check with a tape measure and a level before drilling.</p>
+
+<h2 id="tools">What the customer can do</h2>
+<ul>
+<li><b>Check the scale.</b> On the Scale step, "Check with a second object" adds two handles, C1 and C2, for another length they know. WallFit says whether the scale holds there.</li>
+<li><b>Layouts.</b> On the Frames step, <code>row</code>, <code>grid</code> and <code>steps</code> set the frames out with the gap entered, which starts at 2 in or 5 cm. Dragging snaps to that gap and to neighbours' edges unless the tick box is cleared.</li>
+<li><b>Undo and redo.</b> Buttons under the photo, and Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac).</li>
+</ul>
+<p>None of these need an option. They are part of every view.</p>
+
 <h2 id="notes">Things to know</h2>
 <ul>
 <li><b>Artwork on another domain.</b> Browsers do not let a page save a picture that includes an image from another site, unless that site allows it. The preview still works and the customer is told why saving does not. To allow saving, serve the image with an <code>Access-Control-Allow-Origin</code> header.</li>
 <li><b>Content security policy.</b> Allow <code>blob:</code> in <code>img-src</code>, and inline styles.</li>
-<li><b>Privacy.</b> The customer's photo is read in their browser and is never sent anywhere, including to your site.</li>
+<li><b>Privacy.</b> The customer's photo is read in their browser and is never sent anywhere, including to your site. Nothing is stored on their device, so a reload starts again.</li>
 <li><b>Browsers.</b> Automated checks run in Chrome. Firefox and Safari have not been tested yet.</li>
 </ul>
 

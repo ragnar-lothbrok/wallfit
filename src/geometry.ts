@@ -282,3 +282,89 @@ export function gaps(boxes: Box[], angle = 0): Gap[] {
   });
   return out;
 }
+
+export interface LengthCheck {
+  /** What the marks say the length is, in millimetres. */
+  measured: number;
+  /** Measured minus entered. Positive means the scale reads long here. */
+  difference: number;
+  /** How far apart the two could be from hand placement alone. */
+  plusMinus: number;
+  within: boolean;
+}
+
+/**
+ * Compare a second known length on the wall with what the marks say it is.
+ * `ends` are its two ends in the photo. A difference beyond `plusMinus` points
+ * to wrong corners, a wrong size, something not flat on the wall, or lens bend.
+ */
+export function checkLength(input: { marks: Pt[]; widthMm: number; heightMm: number; ends: [Pt, Pt]; lengthMm: number; slip: number }): LengthCheck | null {
+  const { marks, widthMm, heightMm, ends, lengthMm, slip } = input;
+  if (!(lengthMm > 0) || !calibrate(marks, widthMm, heightMm)) return null;
+  const e = estimate({ marks, widthMm, heightMm, probes: [], handProbes: ends, measure: (_, h) => dist(h[0], h[1]), slip });
+  if (!Number.isFinite(e.value)) return null;
+  const difference = e.value - lengthMm;
+  return { measured: e.value, difference, plusMinus: e.plusMinus, within: Math.abs(difference) <= e.plusMinus };
+}
+
+export type Layout = 'row' | 'grid' | 'steps';
+
+/**
+ * Centres for boxes of the given sizes, set out with the same gap between
+ * neighbours. The whole group is centred on `centre`.
+ * - row: side by side, middles in one line
+ * - grid: as square as possible, filled row by row, each box centred in its cell
+ * - steps: side by side, each one higher than the last by 0.4 of the lowest box
+ */
+export function arrange(sizes: { width: number; height: number }[], layout: Layout, gapMm: number, centre: Pt = { x: 0, y: 0 }): Pt[] {
+  const n = sizes.length, out: Pt[] = [];
+  if (!n) return out;
+  if (layout === 'grid') {
+    const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+    const w = Array.from({ length: cols }, (_, c) => Math.max(...sizes.filter((_, i) => i % cols === c).map((s) => s.width)));
+    const h = Array.from({ length: rows }, (_, r) => Math.max(...sizes.slice(r * cols, (r + 1) * cols).map((s) => s.height)));
+    const start = (list: number[], k: number) => list.slice(0, k).reduce((a, b) => a + b + gapMm, 0) + list[k] / 2;
+    sizes.forEach((_, i) => out.push({ x: start(w, i % cols), y: start(h, Math.floor(i / cols)) }));
+  } else {
+    const rise = layout === 'steps' ? 0.4 * Math.min(...sizes.map((s) => s.height)) : 0;
+    let x = 0;
+    sizes.forEach((s, i) => { out.push({ x: x + s.width / 2, y: -i * rise }); x += s.width + gapMm; });
+  }
+  const edge = (f: (p: Pt, s: { width: number; height: number }) => number, pick: (...v: number[]) => number) => pick(...out.map((p, i) => f(p, sizes[i])));
+  const mx = (edge((p, s) => p.x - s.width / 2, Math.min) + edge((p, s) => p.x + s.width / 2, Math.max)) / 2;
+  const my = (edge((p, s) => p.y - s.height / 2, Math.min) + edge((p, s) => p.y + s.height / 2, Math.max)) / 2;
+  return out.map((p) => ({ x: p.x - mx + centre.x, y: p.y - my + centre.y }));
+}
+
+/**
+ * Where box `i` should sit if it is close to a tidy place: the given gap from
+ * a neighbour, or lined up with another box's middle or edge. Each direction
+ * snaps on its own, and only within `tolerance`. Boxes are not turned.
+ */
+export function snapToGap(boxes: Box[], i: number, gapMm: number, tolerance: number): Pt {
+  const b = boxes[i], xs: number[] = [], ys: number[] = [];
+  boxes.forEach((o, j) => {
+    if (j === i) return;
+    const dx = (o.width - b.width) / 2, dy = (o.height - b.height) / 2;
+    xs.push(o.cx, o.cx - dx, o.cx + dx);
+    ys.push(o.cy, o.cy - dy, o.cy + dy);
+    const reachX = (o.width + b.width) / 2, reachY = (o.height + b.height) / 2;
+    if (Math.abs(o.cy - b.cy) < reachY) xs.push(o.cx + reachX + gapMm, o.cx - reachX - gapMm);
+    if (Math.abs(o.cx - b.cx) < reachX) ys.push(o.cy + reachY + gapMm, o.cy - reachY - gapMm);
+  });
+  const near = (v: number, list: number[]) => list.reduce((best, c) => (Math.abs(c - v) <= tolerance && Math.abs(c - v) < Math.abs(best - v) ? c : best), Infinity);
+  const x = near(b.cx, xs), y = near(b.cy, ys);
+  return { x: Number.isFinite(x) ? x : b.cx, y: Number.isFinite(y) ? y : b.cy };
+}
+
+/** The middle of a box's top edge, lowered by `dropMm`: where its nail or hook goes. */
+export function hangPoint(b: Box, dropMm = 0, angle = 0): Pt {
+  const r = rotate({ x: 0, y: dropMm - b.height / 2 }, angle);
+  return { x: b.cx + r.x, y: b.cy + r.y };
+}
+
+/** How far `to` is to the right of and below `from`, along axes turned by `angle`. */
+export function levelOffset(from: Pt, to: Pt, angle = 0): { right: number; down: number } {
+  const d = rotate({ x: to.x - from.x, y: to.y - from.y }, -angle);
+  return { right: d.x, down: d.y };
+}

@@ -37,6 +37,15 @@ test('every function of the geometry module is documented, and nothing else is',
   assert.deepEqual(ids(geometry, 'fn'), exported);
 });
 
+test('every kind of saved picture and every layout is documented', () => {
+  const kinds = [.../export type Picture = ([^;]+);/.exec(read('src/widget.ts'))![1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  const layouts = [.../export type Layout = ([^;]+);/.exec(read('src/geometry.ts'))![1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.deepEqual(kinds, ['preview', 'comparison', 'guide']); assert.deepEqual(layouts, ['row', 'grid', 'steps']);
+  for (const k of kinds) { assert.ok(widget.includes(`'${k}'`), `widget page is missing '${k}'`); assert.ok(readme.includes(`exportImage('${k}')`), `README is missing '${k}'`); }
+  for (const l of layouts) { assert.ok(widget.includes(`<code>${l}</code>`) && geometry.includes(`<code>'${l}'</code>`), `docs are missing the ${l} layout`); assert.ok(new RegExp(l, 'i').test(readme)); }
+  assert.ok(readme.includes('## Decisions made for the owner to confirm'));
+});
+
 test('documentation pages only link to files that exist and load nothing from outside', () => {
   assert.deepEqual(pages.sort(), ['geometry.html', 'index.html', 'widget.html']);
   for (const f of pages) {

@@ -18,6 +18,10 @@ WallFit is a web page and an embeddable widget. It is for people choosing a prin
 - **Warnings for poor marks:** corners nearly in a line, an object that is too small in the photo, or width and height that look swapped.
 - **Several frames at once**, with the gaps between them and their height above a floor or sofa line.
 - **Sizes in inches or centimetres**, preset or typed, with four frame finishes, an optional mat and your own artwork.
+- **A second-object check.** Mark another length you know on the same wall and see whether the scale holds there. This catches a wrong measurement, a slipped corner, or a lens that bends the picture.
+- **Gallery wall layouts.** Set several frames out as a row, a grid or steps with the gap you choose. While you drag, frames snap to that gap and line up with their neighbours.
+- **A hanging guide.** A sheet that says where each nail goes: height above the floor line, distance from the first nail, and distance from the object you marked.
+- **Undo and redo** for marks, sizes, frames and lines, with buttons or Ctrl+Z.
 - **Compare up to four sizes** side by side, and save the picture with the sizes written on it. Saved pictures carry no location or camera details.
 - **Touch, mouse and keyboard.** Handles have a magnifier, and everything that drags also moves with arrow keys and on-screen buttons.
 - **A shop widget** in one script, which tells your page which size was chosen.
@@ -27,11 +31,11 @@ WallFit is a web page and an embeddable widget. It is for people choosing a prin
 ## How it works
 
 1. **Photo.** Add a photo of the wall. It must show one flat thing on that wall with a known size, such as a door, a large picture or a sheet of A4 paper.
-2. **Scale.** Drag four handles onto the corners of that object and enter its size. This gives both the scale and the camera angle. If the photo was taken square to the wall, you can mark two points a known distance apart instead.
-3. **Frames.** Pick a size, artwork, frame and mat, then drag the frame along the wall. Add more frames to see the gaps between them. Mark the floor or the top of the sofa to see how high they hang.
-4. **Compare.** See up to four sizes side by side and save the preview as a picture with the sizes written on it.
+2. **Scale.** Drag four handles onto the corners of that object and enter its size. This gives both the scale and the camera angle. If the photo was taken square to the wall, you can mark two points a known distance apart instead. To test the result, choose "Check with a second object", drag C1 and C2 to the ends of another length you know, and enter it.
+3. **Frames.** Pick a size, artwork, frame and mat, then drag the frame along the wall. Add more frames to see the gaps between them, or press Row, Grid or Steps to set them out with an even gap. Mark the floor or the top of the sofa to see how high they hang.
+4. **Compare.** See up to four sizes side by side and save the preview as a picture with the sizes written on it. The hanging guide is on this step too: enter how far the hanger sits below the top of your frame, then read or save where the nails go.
 
-Handles and frames also move with the arrow keys (hold Shift for bigger steps) and with on-screen buttons.
+Handles and frames also move with the arrow keys (hold Shift for bigger steps) and with on-screen buttons. Undo and Redo sit under the photo. Ctrl+Z and Ctrl+Shift+Z (Cmd on a Mac) do the same. A run of arrow presses or typed digits is undone as one step. Opening another photo starts again with nothing to undo.
 
 ## Add it to a shop
 
@@ -130,9 +134,11 @@ This is the result for `'12x18 in'` with a landscape artwork:
 
 The `view` has:
 
-- `getState()`: the current step, marks and frames.
+- `getState()`: the current step, marks, frames, the result of the second-object check, and whether there is anything to undo or redo.
+- `undo()` and `redo()`: the same as the buttons. Each returns `false` when there is nothing to do.
+- `getGuide()`: the hanging guide as numbers in millimetres, or `null` before a frame is placed.
 - `openPhoto(file)`: opens a photo from a `File` or `Blob`.
-- `exportImage('preview')` or `exportImage('comparison')`: a promise of the saved picture as a JPEG `Blob`. Use it once a frame has been placed. For the comparison, open the Compare step first.
+- `exportImage('preview')`, `exportImage('comparison')` or `exportImage('guide')`: a promise of the saved picture as a JPEG `Blob`. Use it once a frame has been placed. For the comparison, open the Compare step first. The guide has no artwork in it, so it can be saved even when the artwork comes from a site that does not allow copies.
 - `destroy()`: removes it from the page.
 
 **Artwork on another domain.** Browsers do not let a page save a picture that includes an image from another site, unless that site allows it. The preview still works and the customer is told why saving does not. To allow saving, serve the image with an `Access-Control-Allow-Origin` header.
@@ -172,6 +178,10 @@ So mark something large if you can. With a sheet of paper, stand close and hang 
 - A wrong measurement makes every size wrong by the same share. WallFit warns if width and height look swapped, but cannot spot a small mistake.
 - Two-point mode is only right for photos taken square to the wall. The range does not include the camera angle.
 - Frames are drawn on top of the photo, so they cover anything in front of the wall. Room light is not matched.
+- The second-object check tests one spot. Agreement there does not prove the whole wall is right, and it does not correct anything.
+- The hanging guide is an estimate from a photo. It gives the middle of the top edge of each frame, lowered by the hanger distance you enter. Check with a tape measure and a level before drilling.
+- Layouts set out the frames you have. They do not choose sizes or check that the arrangement suits the room.
+- Undo lasts until the page is closed or reloaded. Nothing is stored on the device, so a reload starts again.
 - Photos are reduced to 2000 pixels on the long side.
 - The checks above use drawn rooms. It has not been tested against a tape measure on real walls.
 - Automated checks run in Chrome only. Firefox, Safari and screen readers have not been tested.
@@ -216,8 +226,8 @@ npm run e2e        # builds, then runs the page in Chrome
 npm run slips      # prints the second accuracy table
 ```
 
-- `npm test` has 29 tests. They cover the mapping on known views with exact answers, unit conversion, bad and nearly bad corners, the error range, and whether the documentation lists every option and function in the code.
-- `npm run e2e` runs seven checks in Chrome: measured accuracy on drawn rooms, touch dragging at phone width, keyboard and move buttons, photo rotation and metadata, the widget, artwork from another site, and the README example and documentation pages. `node test/e2e.ts accuracy` or `node test/e2e.ts page` runs half of them, after a build.
+- `npm test` has 41 tests. They cover the mapping on known views with exact answers, unit conversion, bad and nearly bad corners, the error range, the second-object check, layouts and snapping, nail points, undo and redo, and whether the documentation lists every option and function in the code.
+- `npm run e2e` runs eight checks in Chrome: measured accuracy on drawn rooms, touch dragging at phone width, keyboard and move buttons, photo rotation and metadata, the widget, artwork from another site, the README example and documentation pages, and one that goes through undo, the second-object check, layouts, snapping and the hanging guide and compares the guide with the true wall. `node test/e2e.ts accuracy` or `node test/e2e.ts page` runs half of them, after a build.
 - The same commands run on every push in GitHub Actions, which then publishes `dist/` to GitHub Pages.
 
 ## Project layout
@@ -226,6 +236,7 @@ npm run slips      # prints the second accuracy table
 |---|---|
 | `src/geometry.ts`, `src/units.ts` | The measuring maths and unit handling. No page code |
 | `src/widget.ts`, `src/draw.ts`, `src/style.ts` | The steps, the drawing on the photo, and the styles |
+| `src/history.ts` | Undo and redo. No page code |
 | `src/index.ts` | `WallFit.open` and `WallFit.mount` |
 | `site/` | The page, the sample shop page and the sample artworks |
 | `docs/` | Documentation pages (plain HTML, no build step) and the README picture |
@@ -237,6 +248,25 @@ npm run slips      # prints the second accuracy table
 ## Sample material
 
 The sample room and the three artworks are drawn in code. The shop page is made up and sells nothing. No photographs, real products or real customer data are used, and the accuracy figures come from drawn rooms, not from real walls.
+
+## Decisions made for the owner to confirm
+
+These were chosen on the cautious side while building the second-object check, layouts, hanging guide and undo. Each is one value or one line to change.
+
+| Decision | Chosen | Where to change it |
+|---|---|---|
+| Keeping work after a reload | Not built. It would store the photo or marks on the customer's device, and the page says today that nothing is stored or sent. Undo works within one visit only | A new feature, with new wording for the privacy note |
+| Other languages | Not built. The wording needs a native speaker's review first | A new feature |
+| Default gap between frames | 2 in, or 5 cm when the page is in centimetres | `gapMm` in `src/widget.ts` |
+| Snapping while dragging | On, with a tick box to turn it off. It pulls a frame to the gap or into line when it is within about eight screen pixels. Arrow keys never snap | `snap` in `src/widget.ts` |
+| Layouts from a single frame | Row and Steps make three copies, Grid makes four | `arrangeFrames` in `src/widget.ts` |
+| Rise of each step in the Steps layout | 0.4 of the height of the lowest frame, climbing to the right | `arrange` in `src/geometry.ts` |
+| Hanger distance in the hanging guide | Starts at 0, so the guide gives the top edge and tells the customer to lower the nail. No typical value is assumed | `dropMm` in `src/widget.ts` |
+| Where the hanging guide measures from | Floor or sofa line when one is marked, then the first nail, then the top left corner of the marked object | `guideLines` in `src/widget.ts` |
+| When the second-object check warns | When the difference is larger than the range hand placement allows (about 95 in 100) | `checkLength` in `src/geometry.ts` |
+| Steps kept for undo | 100 per photo. Arrow presses or typed digits less than 1.5 seconds apart count as one step | `src/history.ts` |
+| Undoing the choice of frame, the measurement tick box and the compare ticks | Not steps to undo, because they change the view and not the work | `snapshot` in `src/widget.ts` |
+| Version number | Left at 0.1.1. These features would normally make it 0.2.0 at the next release | `package.json` |
 
 ## Licence
 

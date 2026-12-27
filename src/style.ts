@@ -22,7 +22,8 @@ polygon.hit:focus-visible{stroke:#ffc53d;stroke-width:4;stroke-dasharray:none}
 .loupe{position:absolute;top:8px;width:124px;height:124px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.45);pointer-events:none;display:none;background:#26302d}
 .zoom{position:absolute;left:0;right:0;bottom:0;height:52px;padding:4px 8px;display:flex;gap:6px;justify-content:flex-end;background:#26302d}
 .zoom button{width:44px;height:44px;padding:0;font-size:20px;background:#fff}
-.zoom .tomarks{width:auto;padding:0 12px;font-size:14px}
+.zoom .word{width:auto;padding:0 9px;font-size:14px;white-space:nowrap}
+.zoom span{flex:1}
 .panel{padding:16px;display:grid;gap:14px;align-content:start;min-width:0}
 h2{font-size:20px;line-height:1.25;margin:0}
 h3{font-size:16px;margin:4px 0 0}

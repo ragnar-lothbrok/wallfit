@@ -37,6 +37,7 @@ All three commands run on every push and pull request.
 
 - `src/geometry.ts` and `src/units.ts`: the maths. No page code, no browser APIs.
 - `src/widget.ts`, `src/draw.ts`, `src/style.ts`: the page and widget.
+- `src/history.ts`: undo and redo, with no page code.
 - `site/`: the hosted page and the sample shop page.
 - `docs/`: documentation pages in plain HTML.
 - `scripts/room.ts`: draws rooms with a known camera, for the sample and the tests.
