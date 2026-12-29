@@ -37,6 +37,288 @@ WallFit is a web page and an embeddable widget. It is for people choosing a prin
 
 Handles and frames also move with the arrow keys (hold Shift for bigger steps) and with on-screen buttons. Undo and Redo sit under the photo. Ctrl+Z and Ctrl+Shift+Z (Cmd on a Mac) do the same. A run of arrow presses or typed digits is undone as one step. Opening another photo starts again with nothing to undo.
 
+## Architecture and design
+
+WallFit has no server and no database. Everything the customer does happens in their browser. The only network traffic is the browser loading the page, the script and the artwork image.
+
+### Architecture diagram
+
+```mermaid
+flowchart TD
+  subgraph repo["Repository"]
+    src["src: geometry, units, history, widget, draw, style, index"]
+    site["site: page, sample shop page, sample artworks"]
+    docs["docs: documentation pages"]
+    build["scripts/build.ts"]
+    room["scripts/room.ts"]
+    tests["test: unit tests and browser check"]
+  end
+  subgraph out["dist, the build output"]
+    bundle["wallfit.js"]
+    geo["wallfit-geometry.js"]
+    pages["index.html, shop.html, docs, sample-room.png"]
+  end
+  actions["GitHub Actions"]
+  ghpages["GitHub Pages"]
+  shop["A shop's own website"]
+  subgraph browser["Customer's browser. The photo, the marks and the saved pictures stay here"]
+    photo["Photo chosen from the device"]
+    view["WallFitView: the four steps"]
+    maths["Geometry and units"]
+    history["History: undo and redo, in memory"]
+    canvas["Canvas drawing"]
+    saved["Saved JPEG pictures"]
+    host["Host page callback: onSelect"]
+  end
+  src --> build
+  site --> build
+  docs --> build
+  room --> build
+  build --> bundle
+  build --> geo
+  build --> pages
+  tests -->|"run against"| out
+  actions -->|"type check, tests, build"| out
+  actions -->|"publish dist"| ghpages
+  ghpages -->|"page and script"| view
+  shop -->|"its own copy of wallfit.js, and the artwork image"| view
+  photo --> view
+  view --> maths
+  view --> history
+  view --> canvas
+  canvas --> saved
+  view -->|"chosen size only"| host
+```
+
+- **Geometry and units** (`src/geometry.ts`, `src/units.ts`): the mapping between photo pixels and wall millimetres, the checks on the marks, the range on every measurement, layouts, snapping, nail points, and size parsing and formatting. No page code.
+- **History** (`src/history.ts`): undo and redo over saved states. No page code.
+- **WallFitView** (`src/widget.ts`): the four steps (Photo, Scale, Frames, Compare), the panel, pointer and keyboard handling, the hanging guide and the saved pictures. Styles are in `src/style.ts`.
+- **Canvas drawing** (`src/draw.ts`): frames in perspective, measurement lines, labels and the wall grid.
+- **Entry point** (`src/index.ts`): `WallFit.mount`, which puts a view in an element, and `WallFit.open`, which shows it in a window over the page.
+- **The page and the sample shop** (`site/`): `index.html` with `page.js` mounts the full tool. `shop.html` with `shop.js` is a made-up product page that opens the widget. The sample artworks are in `site/art/`.
+- **Documentation pages** (`docs/`): plain HTML, copied into the build as they are.
+- **Build** (`scripts/build.ts`): bundles `src/index.ts` into `dist/wallfit.js` and the geometry into `dist/wallfit-geometry.js`, copies `site/` and `docs/`, and draws the sample room with `scripts/room.ts`.
+- **Local server** (`scripts/serve.ts`): serves `dist/` on this machine for development and for the browser check. It is not part of the product.
+- **Tests** (`test/`): unit tests for the modules without page code, a test that the documentation matches the code, and a browser check in Chrome.
+- **GitHub Actions** (`.github/workflows/ci.yml`): runs the type check, the tests and the build on every push, then publishes `dist/` to GitHub Pages.
+- **GitHub Pages**: hosts the static files. It receives nothing from the customer.
+- **A shop's own website**: outside this project. It hosts its own copy of `wallfit.js` and its artwork images, and is told which size was chosen.
+
+### Main flows
+
+A customer finds out what size a frame is on their wall:
+
+```mermaid
+sequenceDiagram
+  actor Customer
+  participant View as WallFitView
+  participant Geometry
+  participant History
+  participant Canvas
+  Customer->>View: Add a photo
+  View->>Canvas: Draw the photo, at most 2000 pixels on the long side
+  Customer->>View: Drag four handles to the corners and enter the size
+  View->>Geometry: checkMarks
+  Geometry-->>View: Problems with the marks, if any
+  View->>Geometry: calibrate
+  Geometry-->>View: Mapping between photo and wall
+  View->>History: commit the change
+  Customer->>View: Pick a size and drag the frame
+  View->>Geometry: project the frame corners, estimate the range
+  Geometry-->>View: Corners in the photo, size with its range
+  View->>Canvas: Draw the frame and the measurements
+  Customer->>View: Save the preview
+  View->>Canvas: Draw the picture with the sizes written on it
+  Canvas-->>Customer: JPEG download, with no details from the photo file
+```
+
+A shop's page opens the widget and is told the chosen size:
+
+```mermaid
+sequenceDiagram
+  actor Customer
+  participant Shop as Shop page
+  participant Entry as WallFit.open
+  participant View as WallFitView
+  Customer->>Shop: Press "See it on your wall"
+  Shop->>Entry: open with artwork, sizes and onSelect
+  Entry->>View: Create the view inside a dialog
+  View->>Shop: Request the artwork image
+  Shop-->>View: Artwork image
+  Customer->>View: Add a photo, mark the scale, place the frame
+  Customer->>View: Press "Choose this size"
+  View->>Entry: Selection
+  Entry->>Entry: Close the dialog
+  Entry->>Shop: onSelect with the selection
+  Entry->>Shop: onClose
+  Note over Customer,Shop: The photo is never sent to the shop
+```
+
+### Data model
+
+There is no database. These are the main structures the code works with:
+
+```mermaid
+classDiagram
+  class Options {
+    artwork
+    sizes
+    units
+    sizeIs
+    frameStyle
+    frameStyles
+    frameEdgeMm
+    matMm
+    title
+    chooseLabel
+    sampleRoom
+    artworks
+    onSelect
+    onClose
+  }
+  class SampleRoom {
+    url
+    corners
+    width
+    height
+    unit
+  }
+  class Size {
+    id
+    label
+    width
+    height
+    unit
+  }
+  class WallFitView {
+    step
+    photo
+    marks
+    mode
+    ref
+    length
+    line
+    lineKind
+    level
+    frames
+    check
+    gapMm
+    dropMm
+    unit
+    getState()
+    getGuide()
+    undo()
+    redo()
+    openPhoto()
+    drawExport()
+    exportImage()
+    destroy()
+  }
+  class Frame {
+    size
+    cx
+    cy
+    style
+    mat
+    edge
+    art
+  }
+  class Pt {
+    x
+    y
+  }
+  class Calibration {
+    toImage
+    toWall
+  }
+  class Issue {
+    code
+    level
+    message
+  }
+  class Estimate {
+    value
+    plusMinus
+  }
+  class LengthCheck {
+    measured
+    difference
+    plusMinus
+    within
+  }
+  class Box {
+    cx
+    cy
+    width
+    height
+  }
+  class Selection {
+    size
+    frameStyle
+    outerMm
+    matMm
+    widthPlusMinusMm
+  }
+  class History {
+    commit()
+    undo()
+    redo()
+    reset()
+    rebase()
+  }
+  Options "1" --> "0..1" SampleRoom : sampleRoom
+  Options "1" --> "*" Size : sizes, once parsed
+  WallFitView "1" --> "1" Options : set up by
+  WallFitView "1" --> "*" Frame : frames
+  WallFitView "1" --> "2..4" Pt : marks
+  WallFitView "1" --> "1" History : undo and redo
+  WallFitView ..> Calibration : worked out from the marks
+  WallFitView ..> Issue : from checkMarks
+  WallFitView ..> LengthCheck : from the second-object check
+  WallFitView ..> Selection : passed to onSelect
+  Frame "1" --> "1" Size : size
+  Frame ..> Box : its place on the wall
+  Frame ..> Estimate : size with its range
+  Selection "1" --> "1" Size : size
+```
+
+Where state is kept:
+
+- **Memory only.** The photo, the marks, the frames, the lines and the undo history live in one `WallFitView` object. Closing or reloading the page clears them.
+- **Not used:** localStorage, cookies, IndexedDB, the URL and any server.
+- **Undo history** is a list of text snapshots of the marks, sizes, frames and lines, kept in memory, at most 100 per photo.
+- **Worked out each time, never stored:** the calibration, the problems with the marks, every range and the hanging guide. They are computed again from the marks whenever they are needed.
+
+Units and coordinates:
+
+- Photo points are in pixels, x to the right and y down.
+- Wall points are in millimetres, measured from the top left corner of the marked object.
+- A frame's centre (`cx`, `cy`), mat and edge are in wall millimetres. A `Size` keeps the unit it was given in.
+
+Files read and written:
+
+| File | Direction | Format |
+|---|---|---|
+| The customer's photo | Read in the browser | Any image the browser can open. It is redrawn on a canvas, which honours the photo's rotation |
+| Artwork | Read in the browser | Any image address or image file |
+| Saved preview, comparison and hanging guide | Written as downloads | JPEG made from a canvas, so nothing from the photo file is carried over |
+| `dist/wallfit.js` | Written by the build | One script that defines the global `WallFit` |
+| `dist/wallfit-geometry.js` | Written by the build | A standard JavaScript module |
+| `dist/sample-room.png` | Written by the build | PNG drawn in code by `scripts/room.ts` |
+
+### Design decisions
+
+- **No server.** The photo shows the inside of someone's home, so it is read and drawn in the browser and never sent anywhere.
+- **Four corners instead of one known length.** Four corners of a known rectangle give the camera angle as well as the scale, so photos taken from one side still measure correctly. Two-point mode is kept for photos taken square to the wall.
+- **A range with every number.** The answer depends on how well the marks are placed, so each mark is nudged by about a pixel, the measurement is taken again, and the spread is shown in plain words.
+- **Geometry apart from the page.** `src/geometry.ts`, `src/units.ts` and `src/history.ts` use no browser features, so they can be tested with exact answers and used in other tools.
+- **Frames are stored in wall millimetres.** A frame keeps its real size and place when the marks are adjusted, and the gaps, heights and hanging guide come straight from those numbers.
+- **The widget lives in a shadow root.** A shop's styles cannot break it, and its styles cannot leak into the shop's page.
+- **No runtime dependencies.** A shop copies one file. The only tools needed are for building and testing.
+- **Saved pictures are redrawn on a canvas.** That removes location and camera details from the photo. The cost is that artwork from a site that does not allow copies cannot be saved, and the customer is told why.
+- **Undo saves whole snapshots.** The state is small, so saving all of it after each change is simpler and safer than recording each kind of change.
+- **Checked against a drawn room.** A room drawn in code with a known camera gives a true answer to compare with, which a real photo cannot.
+
 ## Add it to a shop
 
 Get `wallfit.js` from the [latest release](https://github.com/ragnar-lothbrok/wallfit/releases/latest), or build it. Building needs Node 22.18 or later:
